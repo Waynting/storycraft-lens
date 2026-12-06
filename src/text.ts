@@ -21,7 +21,7 @@ export function stripMarkdown(text: string): string {
 }
 
 const CJK_RE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}々〇]/gu;
-const LATIN_RUN_RE = /[A-Za-z0-9]+(?:['’.\-][A-Za-z0-9]+)*/g;
+const LATIN_RUN_RE = /[A-Za-z0-9]+(?:['’.-][A-Za-z0-9]+)*/g;
 
 /**
  * Word count for mixed Chinese / Latin prose:

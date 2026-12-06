@@ -169,7 +169,7 @@ export class StorycraftSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName(t("sApiKey"))
-      .setDesc(t("sApiKeyDesc"))
+      .setDesc(t("sApiKeyDesc", { configDir: this.app.vault.configDir }))
       .addText((text) => {
         text.inputEl.type = "password";
         text.inputEl.addClass("storycraft-settings-wide");

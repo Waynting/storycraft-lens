@@ -145,7 +145,7 @@ export function clipSummary(summary: string, lang: Lang): string {
       let j = i + 1;
       while (j < units.length && CLOSERS.includes(units[j] as string)) j++;
       ends.push(j);
-    } else if (/[.!?][\"'”’)\]]*$/.test(u)) {
+    } else if (/[.!?]["'”’)\]]*$/.test(u)) {
       ends.push(i + 1);
     }
   }

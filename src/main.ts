@@ -228,7 +228,7 @@ export default class StorycraftLensPlugin extends Plugin {
         new Notice(snapshot.curve ? t("done", { n: snapshot.curve.points.length, cost }) : t("doneFailed", { path: path ?? "—" }));
       } catch (e) {
         const known = e instanceof TooLongError || e instanceof NoParagraphsError;
-        let msg = known ? (e as Error).message : t("failed", { error: (e as Error).message });
+        let msg = known ? e.message : t("failed", { error: (e as Error).message });
         if (!known) {
           // keep the raw response (e.g. a local model that looped until num_predict) and log the failure
           let rawPath: string | null = null;

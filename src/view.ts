@@ -268,7 +268,7 @@ export class StorycraftView extends ItemView {
 const NS = "http://www.w3.org/2000/svg";
 
 function mk<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
-  const el = document.createElementNS(NS, tag);
+  const el = activeDocument.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
   return el;
 }
@@ -303,8 +303,8 @@ function smoothPath(pts: Point[], xMin: number, xMax: number): string {
   if (!p0) return "";
   let d = `M ${f(p0.x)} ${f(p0.y)}`;
   for (let i = 0; i < pts.length - 1; i++) {
-    const a = pts[i - 1] ?? (pts[i] as Point);
     const b = pts[i] as Point;
+    const a = pts[i - 1] ?? b;
     const c = pts[i + 1] as Point;
     const e = pts[i + 2] ?? c;
     const c1x = clamp(b.x + (c.x - a.x) / 6, xMin, xMax);
