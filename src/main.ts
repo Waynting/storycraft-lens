@@ -1,0 +1,379 @@
+import { type Editor, MarkdownView, type MarkdownFileInfo, Notice, Plugin, TFile, type WorkspaceLeaf, requestUrl } from "obsidian";
+import { detectUiLang, setUiLang, t } from "./i18n";
+import { locateParagraph } from "./locate";
+import { type LogEventBody, reviewEvent } from "./log";
+import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type ProviderConfig, ProviderError } from "./provider";
+import { NoParagraphsError, type ReviewSnapshot, type ScopeKind, TooLongError, runReview } from "./review";
+import { DEFAULT_SETTINGS, StorycraftSettingTab, type StorycraftSettings } from "./settings";
+import { VaultLogSink } from "./vault-sink";
+import { StorycraftView, VIEW_TYPE } from "./view";
+
+/** one HTTP request may take this long; a cold local model load is slow, a hung server must not lock the button forever */
+export const REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
+
+export default class StorycraftLensPlugin extends Plugin {
+  settings: StorycraftSettings = { ...DEFAULT_SETTINGS };
+  sink!: VaultLogSink;
+  /** latest snapshot per note path, for the view */
+  private readonly snapshots = new Map<string, ReviewSnapshot>();
+  private running = false;
+  /** the markdown editor the user was last in; kept while focus is in a sidebar (e.g. our panel) */
+  private lastMarkdown: MarkdownView | null = null;
+  /** bumps on every panel sync, so a slow disk read for an older note is dropped */
+  private syncSeq = 0;
+
+  async onload(): Promise<void> {
+    setUiLang(detectUiLang(window.localStorage.getItem("language")));
+    await this.loadSettings();
+    this.sink = new VaultLogSink(this.app, () => this.settings.logDir);
+
+    this.registerView(VIEW_TYPE, (leaf) => new StorycraftView(leaf, this));
+    this.addSettingTab(new StorycraftSettingTab(this.app, this));
+    this.addRibbonIcon("activity", t("ribbon"), () => void this.activateView());
+
+    this.addCommand({ id: "review-note", name: t("cmdReview"), editorCallback: (editor, ctx) => void this.review("note", editor, ctx) });
+    this.addCommand({ id: "review-section", name: t("cmdSection"), editorCallback: (editor, ctx) => void this.review("section", editor, ctx) });
+    this.addCommand({ id: "open-view", name: t("cmdOpen"), callback: () => void this.activateView() });
+
+    const { workspace } = this.app;
+    workspace.onLayoutReady(() => {
+      this.lastMarkdown = workspace.getActiveViewOfType(MarkdownView);
+      void this.syncView();
+    });
+    this.registerEvent(
+      workspace.on("active-leaf-change", (leaf) => {
+        this.trackLeaf(leaf);
+        void this.syncView();
+      }),
+    );
+    // a different file opened in the same tab does not change the active leaf
+    this.registerEvent(
+      workspace.on("file-open", () => {
+        const md = workspace.getActiveViewOfType(MarkdownView);
+        if (md) this.lastMarkdown = md;
+        void this.syncView();
+      }),
+    );
+  }
+
+  onunload(): void {
+    // Obsidian detaches our leaves automatically
+  }
+
+  async loadSettings(): Promise<void> {
+    this.settings = { ...DEFAULT_SETTINGS, ...((await this.loadData()) as Partial<StorycraftSettings> | null) };
+  }
+  async saveSettings(): Promise<void> {
+    await this.saveData(this.settings);
+  }
+
+  // ------------------------------------------------------------------ which note
+
+  private trackLeaf(leaf: WorkspaceLeaf | null): void {
+    if (!leaf) return;
+    if (leaf.view instanceof MarkdownView) {
+      this.lastMarkdown = leaf.view;
+      return;
+    }
+    // our panel, the file explorer, the outline…: the note the user was reading is still the target
+    const root = leaf.getRoot();
+    const { leftSplit, rightSplit } = this.app.workspace;
+    if (root === leftSplit || root === rightSplit) return;
+    // a canvas, PDF, empty tab or other non-note view has focus in the main area
+    this.lastMarkdown = null;
+  }
+
+  /** The note to analyse: the active editor, else the editor the user was last in if it is still open. Never an arbitrary background tab. */
+  private targetMarkdownView(): MarkdownView | null {
+    const { workspace } = this.app;
+    const active = workspace.getActiveViewOfType(MarkdownView);
+    if (active?.file) return active;
+    const md = this.lastMarkdown;
+    if (md?.file && workspace.getLeavesOfType("markdown").some((leaf) => leaf.view === md)) return md;
+    return null;
+  }
+
+  private currentNotePath(): string | null {
+    return this.targetMarkdownView()?.file?.path ?? null;
+  }
+
+  // ------------------------------------------------------------------ view
+
+  private findView(): StorycraftView | null {
+    for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
+      if (leaf.view instanceof StorycraftView) return leaf.view;
+    }
+    return null;
+  }
+
+  async activateView(): Promise<StorycraftView | null> {
+    const { workspace } = this.app;
+    let leaf: WorkspaceLeaf | null = workspace.getLeavesOfType(VIEW_TYPE)[0] ?? null;
+    if (!leaf) {
+      leaf = workspace.getRightLeaf(false);
+      if (!leaf) return null;
+      await leaf.setViewState({ type: VIEW_TYPE, active: true });
+    }
+    // revealLeaf returns a promise from 1.7.2 on (and loads a deferred view); awaiting undefined is harmless before that
+    await workspace.revealLeaf(leaf);
+    await loadIfDeferred(leaf);
+    const view = leaf.view instanceof StorycraftView ? leaf.view : null;
+    if (view) await this.syncView(view);
+    return view;
+  }
+
+  /** Called by the panel when it opens (e.g. after a reload): show the active note's last curve. */
+  async restoreLatest(view: StorycraftView): Promise<void> {
+    await this.syncView(view);
+  }
+
+  /**
+   * Make the panel show the current note: its latest snapshot (memory, then disk) or the empty state.
+   * Does nothing while an analysis runs, and nothing when the panel already shows this note.
+   */
+  private async syncView(target?: StorycraftView): Promise<void> {
+    if (this.running) return;
+    const view = target ?? this.findView();
+    if (!view || view.isLoading()) return;
+    const path = this.currentNotePath();
+    if (!path || view.shownNote() === path) return;
+    const seq = ++this.syncSeq;
+    let snapshot = this.snapshots.get(path) ?? null;
+    if (!snapshot) {
+      try {
+        snapshot = await this.sink.readLatestSnapshot(path);
+      } catch (e) {
+        console.error("Storycraft Lens: could not restore the last curve", e);
+      }
+    }
+    if (seq !== this.syncSeq || this.running || view.isLoading() || this.currentNotePath() !== path) return;
+    if (snapshot) {
+      this.snapshots.set(path, snapshot);
+      view.setSnapshot(snapshot);
+    } else {
+      view.setEmpty(path);
+    }
+  }
+
+  /** Update the panel with a finished run only if that note is still the one in front of the user. */
+  private showIfCurrent(note: string, apply: (view: StorycraftView) => void): void {
+    const current = this.currentNotePath();
+    if (current !== null && current !== note) return;
+    const view = this.findView();
+    if (view) apply(view);
+  }
+
+  // ------------------------------------------------------------------ commands
+
+  /** Entry point for the button in the side panel: use the note the user was last in. */
+  async reviewActiveNote(scope: ScopeKind): Promise<void> {
+    const md = this.targetMarkdownView();
+    if (!md?.file) {
+      new Notice(t("openNoteFirst"));
+      return;
+    }
+    await this.review(scope, md.editor, md);
+  }
+
+  private isExcluded(path: string): boolean {
+    return this.settings.excludedFolders.some((f) => path === f || path.startsWith(`${f}/`));
+  }
+
+  async review(scope: ScopeKind, editor: Editor, ctx: MarkdownView | MarkdownFileInfo): Promise<void> {
+    const file = ctx.file;
+    if (!file) {
+      new Notice(t("noFile"));
+      return;
+    }
+    if (this.isExcluded(file.path)) {
+      new Notice(t("excluded"));
+      return;
+    }
+    const cfg = this.providerConfig();
+    if (cfg.kind === "anthropic" && !cfg.apiKey) {
+      new Notice(t("needApiKey"));
+      return;
+    }
+    if (this.running) {
+      new Notice(t("alreadyRunning"));
+      return;
+    }
+
+    // claimed before the first await, so a second click cannot start a second run
+    this.running = true;
+    const note = file.path;
+    const started = new Date();
+    try {
+      const markdown = editor.getValue();
+      const cursorLine = editor.getCursor().line;
+      const view = await this.activateView();
+      view?.setLoading(cfg.kind === "ollama" ? t("analyzingLocal") : t("analyzing"), note);
+      try {
+        // no `lang`: runReview detects it from the segmented paragraphs, not from frontmatter, links or code
+        const snapshot = await runReview({
+          note,
+          markdown,
+          scope,
+          cursorLine,
+          cfg,
+          http: obsidianHttp(cfg),
+          onStatus: (m) => this.findView()?.setStatus(m),
+        });
+        this.snapshots.set(note, snapshot);
+        // show the result first: a log write that fails must not cost the user the curve
+        this.showIfCurrent(note, (v) => v.setSnapshot(snapshot));
+        const path = await this.safeSink(() => this.sink.writeSnapshot(snapshot));
+        await this.safeSink(() => this.sink.appendEvent(reviewEvent(snapshot)));
+        const cost = snapshot.provider === "ollama" ? t("seconds", { s: (snapshot.duration_ms / 1000).toFixed(0) }) : `$${snapshot.cost_usd.toFixed(3)}`;
+        new Notice(snapshot.curve ? t("done", { n: snapshot.curve.points.length, cost }) : t("doneFailed", { path: path ?? "—" }));
+      } catch (e) {
+        const known = e instanceof TooLongError || e instanceof NoParagraphsError;
+        let msg = known ? (e as Error).message : t("failed", { error: (e as Error).message });
+        if (!known) {
+          // keep the raw response (e.g. a local model that looped until num_predict) and log the failure
+          let rawPath: string | null = null;
+          if (e instanceof ProviderError && e.body) {
+            const body = e.body;
+            rawPath = await this.safeSink(() => this.sink.writeErrorBody(note, started.toISOString(), body));
+            if (rawPath) msg += `\n${t("rawSaved", { path: rawPath })}`;
+          }
+          await this.safeSink(() =>
+            this.sink.appendEvent({
+              type: "review_failed",
+              ts: new Date().toISOString(),
+              note,
+              review: started.toISOString(),
+              scope,
+              provider: cfg.kind,
+              model: cfg.model,
+              error: (e as Error).message,
+              duration_ms: Date.now() - started.getTime(),
+              raw_path: rawPath,
+            }),
+          );
+        }
+        this.showIfCurrent(note, (v) => v.setError(msg, note));
+        new Notice(msg, 8000);
+      }
+    } catch (e) {
+      // only reachable if the panel itself failed; the finally below still ends the loading state
+      console.error("Storycraft Lens: review failed", e);
+    } finally {
+      this.running = false;
+      const view = this.findView();
+      // the run finished for a note that is no longer in front (or something threw): never leave "Analyzing…" up
+      if (view?.isLoading()) view.setEmpty();
+      void this.syncView();
+    }
+  }
+
+  /** Run one log-folder write; a failure is reported but never ends the run. */
+  private async safeSink<T>(write: () => Promise<T>): Promise<T | null> {
+    try {
+      return await write();
+    } catch (e) {
+      console.error("Storycraft Lens: log write failed", e);
+      new Notice(t("logFailed", { error: (e as Error).message }), 8000);
+      return null;
+    }
+  }
+
+  providerConfig(): ProviderConfig {
+    const s = this.settings;
+    if (s.provider === "ollama") {
+      return { ...DEFAULT_OLLAMA_CONFIG, baseUrl: s.ollamaUrl, model: s.ollamaModel, think: s.ollamaThink, numCtx: s.ollamaNumCtx, numPredict: s.ollamaNumPredict };
+    }
+    return { ...DEFAULT_ANTHROPIC_CONFIG, apiKey: s.apiKey, model: s.model, effort: s.effort, maxTokens: s.maxTokens, serverSideFallback: s.serverSideFallback };
+  }
+
+  // ------------------------------------------------------------------ logging & navigation
+
+  async log(snapshot: ReviewSnapshot, body: LogEventBody): Promise<void> {
+    try {
+      await this.sink.appendEvent({ ts: new Date().toISOString(), note: snapshot.note, review: snapshot.ts, ...body });
+    } catch (e) {
+      // click handlers call this with `void`, so a failure would otherwise vanish into the console
+      console.error("Storycraft Lens: log write failed", e);
+      new Notice(t("logFailed", { error: (e as Error).message }), 8000);
+    }
+  }
+
+  /** An open tab with the note (also a background tab not loaded yet), else open it in the current tab. */
+  private async leafForNote(path: string): Promise<WorkspaceLeaf | null> {
+    for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+      if (leaf.view instanceof MarkdownView) {
+        if (leaf.view.file?.path === path) return leaf;
+        continue;
+      }
+      // a deferred tab (Obsidian 1.7.2+) has a placeholder view; its state still names the file
+      const state = leaf.getViewState().state as { file?: unknown } | undefined;
+      if (state?.file === path) {
+        await loadIfDeferred(leaf);
+        return leaf;
+      }
+    }
+    const file = this.app.vault.getAbstractFileByPath(path);
+    if (!(file instanceof TFile)) return null;
+    const leaf = this.app.workspace.getLeaf(false);
+    await leaf.openFile(file);
+    return leaf;
+  }
+
+  /** Click on the curve: jump to the paragraph and log it, since the jump is the one interaction the panel has. */
+  async jumpToParagraph(snapshot: ReviewSnapshot, p: number): Promise<void> {
+    const para = snapshot.paragraphs.find((x) => x.p === p);
+    if (!para) return;
+    void this.log(snapshot, { type: "jump", p });
+    const leaf = await this.leafForNote(snapshot.note);
+    if (!leaf) {
+      new Notice(t("noteNotFound"));
+      return;
+    }
+    await this.app.workspace.revealLeaf(leaf);
+    if (!(leaf.view instanceof MarkdownView)) {
+      new Notice(t("noteNotFound"));
+      return;
+    }
+    const editor = leaf.view.editor;
+    const line = locateParagraph(editor, para);
+    this.app.workspace.setActiveLeaf(leaf, { focus: true });
+    editor.setCursor({ line, ch: 0 });
+    editor.scrollIntoView({ from: { line, ch: 0 }, to: { line, ch: 0 } }, true);
+    editor.focus();
+  }
+}
+
+/** WorkspaceLeaf.loadIfDeferred exists from Obsidian 1.7.2; minAppVersion is older, so feature-detect it. */
+async function loadIfDeferred(leaf: WorkspaceLeaf): Promise<void> {
+  const maybe = leaf as Partial<Pick<WorkspaceLeaf, "loadIfDeferred">>;
+  if (typeof maybe.loadIfDeferred === "function") await maybe.loadIfDeferred.call(leaf);
+}
+
+/** Thrown when a request gets no reply within REQUEST_TIMEOUT_MS. */
+export class RequestTimeoutError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TimeoutError";
+  }
+}
+
+/** HttpFn backed by Obsidian's requestUrl (exempt from CORS), with a timeout. requestUrl cannot be aborted, so a late reply is ignored. */
+function obsidianHttp(cfg: ProviderConfig): HttpFn {
+  const who = cfg.kind === "ollama" ? "Ollama" : "Anthropic API";
+  return async (req) => {
+    let timer: number | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = window.setTimeout(() => reject(new RequestTimeoutError(t("timeout", { min: REQUEST_TIMEOUT_MS / 60000, who }))), REQUEST_TIMEOUT_MS);
+    });
+    try {
+      const res = await Promise.race([requestUrl({ url: req.url, method: req.method, headers: req.headers, body: req.body, contentType: "application/json", throw: false }), timeout]);
+      const headers: Record<string, string> = {};
+      for (const [k, v] of Object.entries(res.headers ?? {})) headers[k.toLowerCase()] = String(v);
+      // built as a variable, not a literal, so this compiles whether or not HttpResponse declares `headers`
+      const out = { status: res.status, text: res.text, headers };
+      return out;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  };
+}

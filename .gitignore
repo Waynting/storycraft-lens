@@ -1,0 +1,19 @@
+node_modules/
+main.js
+*.map
+data.json
+.storycraft/
+.DS_Store
+out/
+test-vault/
+
+# local tool state (holds a token)
+.gstack/
+
+# owner's private documents, not part of the plugin
+/烏茲別克軼事之二：在希瓦遇到的小孩們.md
+/Obsidian Plugin MVP 開發文件 v0.1.md
+
+# local secrets
+.env
+.env.*

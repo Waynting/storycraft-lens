@@ -1,0 +1,29 @@
+/* Storycraft Lens side panel: one button, one summary, one tension curve running down the page */
+.storycraft-view { padding: 0 4px 16px; font-size: var(--font-ui-small); }
+.storycraft-view .sc-bar { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
+.storycraft-view .sc-bar button { font-size: var(--font-ui-smaller); padding: 2px 10px; height: auto; }
+.storycraft-view .sc-status { color: var(--text-muted); padding: 8px; line-height: 1.5; }
+.storycraft-view .sc-status-main { color: var(--text-normal); }
+.storycraft-view .sc-status-detail, .storycraft-view .sc-status-elapsed { font-size: 0.9em; margin-top: 4px; }
+.storycraft-view .sc-status-elapsed { font-variant-numeric: tabular-nums; }
+.storycraft-view .sc-error { color: var(--text-error); white-space: pre-wrap; padding: 8px; border: 1px solid var(--background-modifier-error); border-radius: 6px; }
+.storycraft-view details { margin: 6px 0; }
+.storycraft-view summary { cursor: pointer; color: var(--text-muted); }
+.storycraft-view pre { font-size: var(--font-ui-smaller); white-space: pre-wrap; }
+
+.storycraft-view .sc-summary { margin: 0 2px 10px; line-height: 1.55; color: var(--text-normal); }
+.storycraft-view .sc-curve { width: 100%; }
+.storycraft-view .sc-curve svg { display: block; width: 100%; height: auto; overflow: visible; }
+.storycraft-view .sc-curve .sc-hit { fill: transparent; cursor: pointer; }
+.storycraft-view .sc-curve .sc-hit:hover { fill: var(--background-modifier-hover); }
+.storycraft-view .sc-curve .sc-base { stroke: var(--background-modifier-border); stroke-width: 1; }
+.storycraft-view .sc-curve .sc-grid { stroke: var(--background-modifier-border); stroke-width: 1; stroke-dasharray: 1 4; opacity: 0.7; }
+.storycraft-view .sc-curve .sc-axis { fill: var(--text-faint); font-size: var(--font-smallest); pointer-events: none; }
+.storycraft-view .sc-curve .sc-area { fill: var(--interactive-accent); opacity: 0.12; pointer-events: none; }
+.storycraft-view .sc-curve .sc-line { fill: none; stroke: var(--interactive-accent); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; pointer-events: none; }
+.storycraft-view .sc-curve .sc-dot { fill: var(--interactive-accent); stroke: var(--background-primary); stroke-width: 1.5; pointer-events: none; transition: r 80ms ease; }
+.storycraft-view .sc-curve .sc-dot.is-hover { r: 5; stroke: var(--text-normal); }
+.storycraft-view .sc-meta { color: var(--text-faint); font-size: var(--font-ui-smaller); margin-top: 6px; text-align: right; }
+
+/* settings tab: full-width inputs (API key, excluded folders) */
+.storycraft-settings-wide { width: 100%; }
