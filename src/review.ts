@@ -5,12 +5,13 @@
  */
 import { t } from "./i18n";
 import { detectLanguage, type Lang } from "./lang";
-import { buildUserMessage, retryFeedback, systemPrompt } from "./prompt";
+import { buildRelativeUserMessage, buildUserMessage, relativeSystemPrompt, retryFeedback, systemPrompt } from "./prompt";
+import { comparisonPairs, type Pair, RELATIVE_JSON_SCHEMA, type Scoring, validateRelative } from "./relative";
 import { INSTANT_MODEL, instantCurve } from "./instant";
-import { type CliRunner, describeProvider, type Effort, type HttpFn, maxParagraphs, type ProviderConfig, ProviderError, type ProviderKind, requestReport, type SchemaMode, translateOr, type Usage } from "./provider";
+import { type CliRunner, describeProvider, type Effort, type HttpFn, maxParagraphs, outputUnits, type ProviderConfig, ProviderError, type ProviderKind, requestReport, type SchemaMode, translateOr, type Usage } from "./provider";
 import { CURVE_JSON_SCHEMA } from "./schema";
 import { LONG_PIECE_WORDS, type Paragraph, segment, selectSection, wordsOf } from "./segment";
-import { clipSummary, type Curve, type CurvePoint, extractJson, validateCurve } from "./validate";
+import { clipSummary, type Curve, type CurvePoint, extractJson, type Validation, validateCurve } from "./validate";
 
 export type ScopeKind = "note" | "section";
 
@@ -50,6 +51,8 @@ export interface ReviewSnapshot {
   usage: Usage;
   cost_usd: number;
   duration_ms: number;
+  /** "relative": the model compared pairs of paragraphs and the scores are relative to the note (relative.ts); absent in older snapshots = absolute */
+  scoring?: Scoring;
   /** each run's own scores and summary, when more than one run was asked for; `curve` is then their average */
   run_details?: RunRecord[];
 }
@@ -123,6 +126,8 @@ export interface RunReviewArgs {
    * where the runs disagree. Anthropic runs go out together; other engines run one after another.
    */
   runs?: number;
+  /** "absolute" (default): a 1–5 score per paragraph; "relative": compare pairs of paragraphs (relative.ts). Ignored by Instant. */
+  scoring?: Scoring;
   onStatus?: (message: string) => void;
   now?: () => Date;
 }
@@ -151,6 +156,11 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
   // the reply needs ~15 output tokens per paragraph; past this the output cap would cut it off
   const paragraphLimit = maxParagraphs(args.cfg);
   if (paragraphs.length > paragraphLimit) throw new TooManyParagraphsError(paragraphs.length, paragraphLimit, words);
+  const relative = args.scoring === "relative" && args.cfg.kind !== "instant";
+  const pairs: Pair[] = relative ? comparisonPairs(paragraphs.map((p) => p.p)) : [];
+  // about three answers per paragraph: a relative reply is longer, so the paragraph limit is lower
+  const units = outputUnits({ pairs: pairs.length });
+  if (relative && units > paragraphLimit) throw new TooManyParagraphsError(paragraphs.length, Math.floor((paragraphLimit * paragraphs.length) / units), words);
   const lang = args.lang ?? detectLanguage(paragraphs.map((p) => p.text).join("\n"));
 
   if (args.cfg.kind === "instant") {
@@ -190,11 +200,23 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
         ? `this is the section "${scopeInfo.heading ?? "untitled"}"; paragraph numbers follow the whole note`
         : `這是「${scopeInfo.heading ?? "無標題"}」一節，段落編號沿用全文編號`
       : undefined;
-  const system = systemPrompt(lang);
-  const user = buildUserMessage(paragraphs, lang, words, scopeNote);
+  const system = relative ? relativeSystemPrompt(lang) : systemPrompt(lang);
+  const user = relative ? buildRelativeUserMessage(paragraphs, pairs, lang, words, scopeNote) : buildUserMessage(paragraphs, lang, words, scopeNote);
   const started = now();
   const runs = Math.min(MAX_RUNS, Math.max(1, Math.floor(args.runs ?? 1)));
-  const ctx: RunContext = { args, system, user, paragraphs, lang, words, status, announce: runs === 1 };
+  const ctx: RunContext = {
+    args,
+    system,
+    user,
+    paragraphs,
+    lang,
+    words,
+    status,
+    announce: runs === 1,
+    relative,
+    pairs,
+    validate: (raw, lastAttempt) => (relative ? validateRelative(raw, paragraphs, pairs, lang, { lastAttempt }) : validateCurve(raw, paragraphs, lang, { lastAttempt })),
+  };
 
   const outcomes: RunOutcome[] = [];
   const failures: unknown[] = [];
@@ -249,6 +271,7 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
     note: args.note,
     scope: scopeInfo,
     provider: args.cfg.kind,
+    scoring: relative ? "relative" : "absolute",
     schema_mode: pick.schemaMode,
     num_ctx: pick.numCtx,
     model: pick.model,
@@ -287,6 +310,10 @@ interface RunContext {
   status: (message: string) => void;
   /** show the "calling…" line for the first attempt (off when several runs share one status line) */
   announce: boolean;
+  /** compare pairs (relative scoring) instead of scoring each paragraph */
+  relative: boolean;
+  pairs: Pair[];
+  validate: (raw: unknown, lastAttempt: boolean) => Validation;
 }
 
 interface RunOutcome {
@@ -326,11 +353,13 @@ async function scoreOnce(ctx: RunContext, schemaModeIn: SchemaMode): Promise<Run
     if (attempts > 1 && lastError) {
       // same input at temperature 0 reproduces the same mistake: tell the model what was wrong
       status(t("statusRetryFormat"));
-      userForAttempt = user + retryFeedback(lang, lastError);
+      userForAttempt = user + retryFeedback(lang, lastError, ctx.relative);
     } else if (ctx.announce) {
       status(t("statusCalling", { provider: describeProvider(cfg), n: paragraphs.length, words }));
     }
-    const res = await requestReport(cfg, args.http, { system, user: userForAttempt, schema: CURVE_JSON_SCHEMA, paragraphs: paragraphs.length, lang }, {
+    const schema = ctx.relative ? RELATIVE_JSON_SCHEMA : CURVE_JSON_SCHEMA;
+    const size = ctx.relative ? { pairs: ctx.pairs.length } : {};
+    const res = await requestReport(cfg, args.http, { system, user: userForAttempt, schema, paragraphs: paragraphs.length, ...size, lang }, {
       onRetry: (err: ProviderError) => status(err.retryable ? t("statusRetryLater", { error: err.message }) : t("statusResent", { error: err.message })),
       schemaMode, // the second attempt goes straight to prompt mode when the first learned the runner cannot enforce a schema
       cli: args.cli,
@@ -354,7 +383,7 @@ async function scoreOnce(ctx: RunContext, schemaModeIn: SchemaMode): Promise<Run
       attemptErrors.push(lastError);
       continue;
     }
-    const v = validateCurve(parsedJson, paragraphs, lang, { lastAttempt: attempts === MAX_ATTEMPTS });
+    const v = ctx.validate(parsedJson, attempts === MAX_ATTEMPTS);
     if (v.ok && v.curve) {
       curve = v.curve;
       lastError = null;

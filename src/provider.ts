@@ -240,7 +240,9 @@ export function estimateCost(model: string, usage: Usage, requestedModel?: strin
 // ---------------------------------------------------------------- output caps
 
 /** measured ~12 output tokens per scored paragraph on qwen3.5:9b; 15 leaves room for other tokenizers */
-const TOKENS_PER_PARAGRAPH = 15;
+export const TOKENS_PER_PARAGRAPH = 15;
+/** a relative answer such as `"12>13",` is about 5 tokens; 8 leaves room */
+export const TOKENS_PER_PAIR = 8;
 /** the 50–100 character / word summary plus JSON overhead */
 const SUMMARY_TOKENS = 400;
 const REPLY_HEADROOM = 1.3;
@@ -302,8 +304,16 @@ export interface RequestArgs {
   schema: Record<string, unknown>;
   /** number of paragraphs being scored; drives the output-size estimate for local models */
   paragraphs?: number;
+  /** number of pairs being compared (relative scoring); when set, it drives the output-size estimate instead */
+  pairs?: number;
   /** language of the note; decides the language of the prompt-mode format instructions */
   lang?: Lang;
+}
+
+/** The reply size of a request, in scored-paragraph units (what the output-cap estimates take). */
+export function outputUnits(args: Pick<RequestArgs, "paragraphs" | "pairs">): number {
+  if (args.pairs !== undefined) return Math.ceil((args.pairs * TOKENS_PER_PAIR) / TOKENS_PER_PARAGRAPH);
+  return args.paragraphs ?? 30;
 }
 
 /**
@@ -337,7 +347,7 @@ export function buildAnthropicRequest(cfg: AnthropicConfig, args: RequestArgs): 
   const info = modelInfo(cfg.model);
   const body: AnthropicBody = {
     model: cfg.model,
-    max_tokens: anthropicOutputCap(cfg, args.paragraphs ?? 30),
+    max_tokens: anthropicOutputCap(cfg, outputUnits(args)),
     // no cache_control: the ~400-token system prompt is below the minimum cacheable length, so a marker would do nothing
     system: [{ type: "text", text: args.system }],
     messages: [{ role: "user", content: args.user }],
@@ -420,12 +430,12 @@ export function buildOllamaRequest(
 ): HttpRequest {
   const mode: SchemaMode = opts.schemaMode ?? "format";
   const systemText = mode === "format" ? args.system : args.system + schemaInstruction(args.schema, args.lang);
-  const numCtx = cfg.numCtx > 0 ? cfg.numCtx : estimateContext(systemText.length + args.user.length, args.paragraphs ?? 30, cfg.think);
+  const numCtx = cfg.numCtx > 0 ? cfg.numCtx : estimateContext(systemText.length + args.user.length, outputUnits(args), cfg.think);
   const body: OllamaBody = {
     model: cfg.model,
     stream: false,
     keep_alive: cfg.keepAlive,
-    options: { temperature: cfg.temperature, num_ctx: numCtx, num_predict: ollamaOutputCap(cfg, args.paragraphs ?? 30) },
+    options: { temperature: cfg.temperature, num_ctx: numCtx, num_predict: ollamaOutputCap(cfg, outputUnits(args)) },
     messages: [
       { role: "system", content: systemText },
       { role: "user", content: args.user },

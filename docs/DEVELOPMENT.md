@@ -87,7 +87,29 @@ On the Khiva article (34 paragraphs), all on 2026-12-07:
 | Anthropic Haiku 5.5, effort low | 2 each, Chinese and English | 5 of 34 in both languages, by one point; Spearman 0.94–0.95 | the English pair names different ¶ to fix |
 | Claude Code, Haiku | 2, English | 8 of 34, by one point | names a different ¶ to fix |
 
-So the shape holds and single paragraphs wobble. The **Runs per curve** setting averages API runs and shows the spread; Ollama does not need it. Comparing paragraphs against each other instead of scoring each on its own scale is another way to steady the curve; it is not built.
+So the shape holds and single paragraphs wobble. The **Runs per curve** setting averages API runs and shows the spread; Ollama does not need it.
+
+### Relative scoring (built, measured, not in the settings)
+
+The idea: ask the model which of two paragraphs has more tension instead of rating each one on its own scale, since pairwise judgments are often steadier than absolute ones. `src/relative.ts` implements it, and `runReview({ scoring: "relative" })`, `npm run day0 -- … --scoring relative` and `npm run stability` run it.
+
+- **Pairs**: each paragraph against its neighbour, the paragraph two further on, and one about a third of the piece away; 88 pairs for 34 paragraphs, one request. Answers are strings such as `"12>13"`, `"13<12"` or `"12=13"`; at least 90% of the pairs must be answered or the request is retried with the missing pairs named.
+- **Fit**: Bradley–Terry with a Gaussian prior (sd 1.5) and ties as half a win. The score is 3 + strength, so 3 is the note's own average.
+- **Order bias**: the first version showed every pair earlier-first, and qwen3.5:9b's curves climbed from the first paragraph to the last (Spearman with paragraph position 0.96 Chinese, 1.00 English): it mostly answered "the second one". The second version shows neighbours earlier-first, paragraphs two apart later-first and long jumps alternating by chain, so every paragraph is shown first about as often as second, and the fit carries an order term σ(θa − θb + order) that absorbs the lean. Tests cover a model that always picks the second paragraph: the fit gives a flat line.
+
+Measured 2026-12-07 on the Khiva articles (34 paragraphs), with `scripts/stability.ts`; the reference is the Sonnet 5.5 absolute curve:
+
+| Engine, scoring | Runs | Run-to-run Spearman, zh / en | vs reference, zh / en | Time per run |
+|---|---|---|---|---|
+| Haiku (Claude Code), absolute | 3 | 0.89 / 0.90 | 0.85 / 0.94 | 11–14 s |
+| Haiku, relative, fixed order | 3 | 0.85 / 0.88 | 0.69 / 0.74 | 16–26 s |
+| Haiku, relative, balanced order + order term | 3 | 0.89 / 0.88 | 0.70 / 0.68 | 14–26 s |
+| qwen3.5:9b (Ollama), absolute | 1 | — | 0.77 / 0.76 | 12 s |
+| qwen3.5:9b, relative, balanced order + order term | 1 | — | 0.01 / −0.04 | 17 s |
+
+Relative scoring is not steadier than absolute scoring here, agrees less with the stronger model's reading, takes longer and writes up to twice the output; on the 9B local model it carries no signal once the order lean is removed. So it is not offered in the settings. The paragraph each summary names as the one to fix also moved between runs in both modes. This matches "Do Language Models Agree with Human Perceptions of Suspense in Stories?" (COLM 2025, below): models judge whether a passage builds suspense better than how much more one passage does than another.
+
+To offer it anyway, add a `scoring` setting and pass it to `runReview` in `main.ts`; the panel needs nothing else. The scores then centre on 3, so the meta line should say they are relative to the note.
 
 ### Choosing a local model
 
@@ -119,8 +141,11 @@ npm run day0 -- test/fixtures/khiva.md --dump-prompt      # print the prompt, ca
 npm run day0 -- test/fixtures/khiva.md --section 60       # only the section containing line 60 (0-based)
 npm run day0 -- test/fixtures/khiva.md --provider instant
 npm run day0 -- test/fixtures/khiva.md --provider claude_cli --model haiku
-ANTHROPIC_API_KEY=sk-ant-... npm run day0 -- test/fixtures/khiva.md --provider anthropic --model claude-haiku-5-5
+npm run day0 -- test/fixtures/khiva.md --provider claude_cli --scoring relative   # compare pairs (not in the plugin's settings)
+ANTHROPIC_API_KEY=sk-ant-... npm run day0 -- test/fixtures/khiva.md --provider anthropic --runs 3
 ```
+
+`npm run stability -- --engine claude_cli --runs 3` repeats the pipeline on both Khiva articles in both scoring modes and prints run-to-run agreement, agreement with the Sonnet reference curve, timing and the paragraph each summary says to fix (`--engine ollama`, `--scoring absolute|relative`, `--out file.json`).
 
 ## Project layout
 
@@ -140,6 +165,7 @@ src/
   claude-cli.ts    arguments and output parsing for `claude -p`
   node-cli.ts      runs `claude` (child_process; not in the lite build)
   instant.ts       the Instant engine
+  relative.ts      relative scoring: comparison pairs, Bradley–Terry fit with an order term (not in the settings)
   validate.ts      JSON repair, curve validation, summary clipping
   review.ts        segment -> prompt -> provider -> validate, retry, averaging runs, old-snapshot upgrade
   log.ts           event types, snapshot paths, run spread
@@ -147,5 +173,6 @@ src/
   locate.ts        finds a paragraph's line in the editor for the jump
   hash.ts, timers.ts
 scripts/day0.ts    the Day 0 script
+scripts/stability.ts  repeat runs per note and scoring mode; agreement and timing
 test/              node:test; test/stubs/obsidian.ts stands in for the obsidian module
 ```

@@ -10,6 +10,7 @@
  *   npm run day0 -- <note.md> --section 60         # only the section containing line 60 (0-based)
  *   flags: --effort <low|medium|high|xhigh|max> (anthropic) --ollama-url <url> --num-ctx <n> --num-predict <n> (ollama)
  *          --lang <zh-Hant|zh-Hans|en> (override detection) --ui <zh|en> --out <dir> (default ./out/.storycraft) --force
+ *          --scoring <absolute|relative> (relative: compare pairs of paragraphs) --runs <1–5> (average several requests)
  */
 import { basename, resolve } from "node:path";
 import { readFileSync } from "node:fs";
@@ -38,6 +39,8 @@ interface Args {
   lang: Lang | null;
   ui: UiLang;
   force: boolean;
+  scoring: "absolute" | "relative";
+  runs: number;
   claudeBin: string;
 }
 
@@ -56,6 +59,8 @@ function parseArgs(argv: string[]): Args {
     lang: null,
     ui: "en",
     force: false,
+    scoring: "absolute",
+    runs: 1,
     claudeBin: DEFAULT_CLAUDE_CLI_CONFIG.bin,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -111,6 +116,15 @@ function parseArgs(argv: string[]): Args {
       case "--ui":
         a.ui = next() as UiLang;
         break;
+      case "--scoring": {
+        const v = next();
+        if (v !== "absolute" && v !== "relative") throw new Error("scoring must be absolute or relative");
+        a.scoring = v;
+        break;
+      }
+      case "--runs":
+        a.runs = Number(next());
+        break;
       case "--force":
         a.force = true;
         break;
@@ -158,7 +172,7 @@ function config(a: Args): ProviderConfig {
 
 const BARS = ["▁", "▂", "▄", "▆", "█"];
 function sparkline(tension: number[]): string {
-  return tension.map((v) => BARS[Math.min(5, Math.max(1, v)) - 1]).join("");
+  return tension.map((v) => BARS[Math.min(5, Math.max(1, Math.round(v))) - 1]).join("");
 }
 
 async function main(): Promise<void> {
@@ -184,7 +198,7 @@ async function main(): Promise<void> {
   const t0 = Date.now();
   let snapshot;
   try {
-    snapshot = await runReview({ note, markdown, scope, cursorLine: a.section ?? 0, lang, cfg, http: nodeHttp, cli: nodeCli, force: a.force, onStatus: (m) => console.log(`  … ${m}`) });
+    snapshot = await runReview({ note, markdown, scope, cursorLine: a.section ?? 0, lang, cfg, http: nodeHttp, cli: nodeCli, force: a.force, scoring: a.scoring, runs: a.runs, onStatus: (m) => console.log(`  … ${m}`) });
   } catch (e) {
     if (e instanceof TooLongError) {
       console.error(e.message);
@@ -205,7 +219,9 @@ async function main(): Promise<void> {
   }
   const c = snapshot.curve;
   console.log(`\n${sparkline(c.points.map((p) => p.tension))}`);
-  console.log(c.points.map((p) => p.tension).join(""));
+  // whole scores as one string ("1121…"); averaged or relative scores, which have decimals, one per paragraph
+  const scores = c.points.map((p) => p.tension);
+  console.log(scores.every(Number.isInteger) ? scores.join("") : scores.map((v) => v.toFixed(1)).join(" "));
   console.log(`\n${c.summary}`);
   if (c.missing.length) console.log(`\nmissing: ¶${c.missing.join(", ¶")}`);
   for (const w of c.warnings) console.log(`warning: ${w}`);

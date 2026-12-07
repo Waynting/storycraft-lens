@@ -36,6 +36,8 @@ export type LogEvent =
       runs: number;
       /** mean over paragraphs of (highest − lowest score) across the runs; 0 for one run */
       run_spread: number;
+      /** "absolute" or "relative" (pairs compared, relative.ts) */
+      scoring: string;
     })
   | (BaseEvent & { type: "review_failed"; scope: "note" | "section"; provider: string; model: string; error: string; duration_ms: number; raw_path: string | null })
   /** a click on the curve in the side panel */
@@ -169,6 +171,7 @@ export function reviewEvent(snapshot: ReviewSnapshot): LogEvent {
     missing: snapshot.curve?.missing.length ?? 0,
     runs: snapshot.curve?.runs ?? 1,
     run_spread: runSpread(snapshot),
+    scoring: snapshot.scoring ?? "absolute",
   };
 }
 
