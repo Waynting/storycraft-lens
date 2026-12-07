@@ -78,8 +78,8 @@ export default class StorycraftLensPlugin extends Plugin {
 
   /** Re-read Obsidian's interface language; cheap, so the panel and the settings tab call it on every render. */
   refreshUiLang(): void {
-    // getLanguage() exists from Obsidian 1.8.7; minAppVersion is older, so feature-detect it and fall back to English
-    setUiLang(detectUiLang(typeof getLanguage === "function" ? getLanguage() : null));
+    // getLanguage() exists from Obsidian 1.8.7, the minAppVersion
+    setUiLang(detectUiLang(getLanguage()));
   }
 
   /** The engine in use. */
@@ -141,7 +141,7 @@ export default class StorycraftLensPlugin extends Plugin {
       if (!leaf) return null;
       await leaf.setViewState({ type: VIEW_TYPE, active: true });
     }
-    // revealLeaf returns a promise from 1.7.2 on (and loads a deferred view); awaiting undefined is harmless before that
+    // revealLeaf returns a promise from 1.7.2 on (and loads a deferred view)
     await workspace.revealLeaf(leaf);
     await loadIfDeferred(leaf);
     const view = leaf.view instanceof StorycraftView ? leaf.view : null;
@@ -383,10 +383,9 @@ export default class StorycraftLensPlugin extends Plugin {
   }
 }
 
-/** WorkspaceLeaf.loadIfDeferred exists from Obsidian 1.7.2; minAppVersion is older, so feature-detect it. */
+/** WorkspaceLeaf.loadIfDeferred exists from Obsidian 1.7.2 (the minAppVersion is 1.8.7). */
 async function loadIfDeferred(leaf: WorkspaceLeaf): Promise<void> {
-  const maybe = leaf as Partial<Pick<WorkspaceLeaf, "loadIfDeferred">>;
-  if (typeof maybe.loadIfDeferred === "function") await maybe.loadIfDeferred.call(leaf);
+  await leaf.loadIfDeferred();
 }
 
 /** Thrown when a request gets no reply within REQUEST_TIMEOUT_MS. */
