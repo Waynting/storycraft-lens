@@ -5,6 +5,7 @@
  */
 import { ItemView, type WorkspaceLeaf } from "obsidian";
 import { t } from "./i18n";
+import { isSupportedLanguage } from "./lang";
 import type StorycraftLensPlugin from "./main";
 import { describeProvider, type ProviderKind } from "./provider";
 
@@ -127,6 +128,7 @@ export class StorycraftView extends ItemView {
 
   render(): void {
     this.stopElapsed();
+    this.plugin.refreshUiLang();
     const root = this.contentEl;
     root.empty();
     root.addClass("storycraft-view");
@@ -135,11 +137,10 @@ export class StorycraftView extends ItemView {
     // the same engine switch as the settings page; Ollama's address and the API key still live there
     const engine = bar.createEl("select", { cls: "dropdown sc-engine", attr: { "aria-label": "engine" } });
     for (const e of ENGINES) engine.createEl("option", { text: t(e.label), attr: { value: e.kind } });
-    engine.value = this.plugin.settings.provider;
+    engine.value = this.plugin.activeProvider();
     engine.disabled = this.state.kind === "loading";
     engine.onchange = () => {
-      this.plugin.settings.provider = engine.value as ProviderKind;
-      void this.plugin.saveSettings().then(() => {
+      void this.plugin.setProvider(engine.value as ProviderKind).then(() => {
         if (this.state.kind === "empty") this.render();
       });
     };
@@ -185,6 +186,8 @@ export class StorycraftView extends ItemView {
       return;
     }
     if (curve.summary) root.createDiv({ cls: "sc-summary", text: curve.summary });
+    // scored with the closest prompt (Japanese → Chinese, French → English): one line so it is not silent
+    if (!isSupportedLanguage(snapshot.paragraphs.map((p) => p.text).join("\n"))) root.createDiv({ cls: "sc-hint", text: t("unsupportedLang") });
 
     const chart = root.createDiv({ cls: "sc-curve" });
     this.drawCurve(chart, snapshot, curve.points);

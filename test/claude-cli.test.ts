@@ -46,6 +46,19 @@ test("buildCliArgs: print mode, json output, schema, no tools, no session, syste
   assert.ok(!argv.includes("USER"));
 });
 
+test("buildCliArgs: keeps the user's MCP servers, skills, hooks and plugins out of the session (A1)", () => {
+  const argv = buildCliArgs(cfg, { system: "SYS", user: "USER", schema: CURVE_JSON_SCHEMA });
+  assert.ok(argv.includes("--strict-mcp-config"));
+  const mcp = argv[argv.indexOf("--mcp-config") + 1] as string;
+  assert.equal(mcp, '{"mcpServers":{}}', "a raw argv item, no shell quotes");
+  assert.deepEqual(JSON.parse(mcp), { mcpServers: {} });
+  // --mcp-config takes several values: the next item must be an option, not swallowed as a config
+  assert.match(argv[argv.indexOf("--mcp-config") + 2] ?? "", /^--/);
+  assert.ok(argv.includes("--disable-slash-commands"));
+  assert.equal(argv[argv.indexOf("--setting-sources") + 1], "");
+  assert.equal(argv.filter((a) => a === "-p").length, 1);
+});
+
 test("parseCliOutput: structured_output becomes the reply text; usage, model and cost are read", () => {
   const structured = { paragraphs: [{ p: 1, t: 1 }, { p: 2, t: 5 }], summary: "Calm, then a door bursts open." };
   const parsed = parseCliOutput(`${cliSuccess(structured)}\n`);
@@ -113,9 +126,9 @@ test("Claude Code engine errors: command missing, not signed in, process failure
 });
 
 test("resolveClaudeBin: explicit paths pass through; a bare name is found on PATH or in the usual places", () => {
-  assert.equal(resolveClaudeBin("/opt/x/claude", {}, () => false), "/opt/x/claude");
+  assert.equal(resolveClaudeBin("/opt/x/claude", {}, () => false, "linux"), "/opt/x/claude");
   const exists = (p: string): boolean => p === "/usr/bin/claude" || p.endsWith("/.local/bin/claude");
-  assert.equal(resolveClaudeBin("claude", { PATH: "/nowhere:/usr/bin" }, exists), "/usr/bin/claude");
-  assert.ok(resolveClaudeBin("claude", { PATH: "/nowhere" }, exists).endsWith("/.local/bin/claude"));
-  assert.equal(resolveClaudeBin("", { PATH: "" }, () => false), "claude");
+  assert.equal(resolveClaudeBin("claude", { PATH: "/nowhere:/usr/bin" }, exists, "linux"), "/usr/bin/claude");
+  assert.ok(resolveClaudeBin("claude", { PATH: "/nowhere" }, exists, "linux").endsWith("/.local/bin/claude"));
+  assert.equal(resolveClaudeBin("", { PATH: "" }, () => false, "linux"), "claude");
 });

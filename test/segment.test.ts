@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { segment, selectSection } from "../src/segment";
+import { isImageTarget, segment, selectSection } from "../src/segment";
 import { countWords } from "../src/text";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -197,4 +197,31 @@ test("tables are left out of the scored paragraphs", () => {
   assert.deepEqual(seg.paragraphs.map((p) => [p.text, p.line_start]), [["前段。", 0], ["後段。", 7]]);
   // a pipe in ordinary prose is not a table
   assert.deepEqual(texts("他說 a | b 都行。\n第二行。"), ["他說 a | b 都行。\n第二行。"]);
+});
+
+test("only image files count as images; transcluded notes do not", () => {
+  const md = ["第一段。", "", "![[Other note]]", "短行", "", "第二段。", "", "![[photo.JPG|300]]", "", "第三段。", "", "![[note#Heading]]", "![[scan.HEIC]] ![[draft.md]]", "", "第四段。", "", "![alt](pics/a%20b.webp \"title\")", "", "第五段。", "", "![](Other%20note.md)"].join("\n");
+  const seg = segment(md);
+  // the transclusion line is skipped, not a paragraph, and the short line after it is prose, not a caption
+  assert.deepEqual(seg.paragraphs.map((p) => p.text), ["第一段。", "短行", "第二段。", "第三段。", "第四段。", "第五段。"]);
+  const imgs = Object.fromEntries(seg.paragraphs.map((p) => [p.text, p.images]));
+  assert.deepEqual(imgs["第一段。"], []);
+  assert.equal(seg.paragraphs[0]!.caption, null);
+  assert.deepEqual(imgs["第二段。"], ["photo.JPG"]);
+  assert.deepEqual(imgs["第三段。"], ["scan.HEIC"]);
+  assert.deepEqual(imgs["第四段。"], ['pics/a%20b.webp "title"']);
+  assert.deepEqual(imgs["第五段。"], []);
+  assert.equal(seg.paragraphs.find((p) => p.text === "第五段。")!.has_image, false);
+});
+
+test("isImageTarget: extension whitelist, case-insensitive", () => {
+  for (const t of ["a.png", "b.JPG", "c.jpeg", "d.gif", "e.webp", "f.svg", "g.heic", "h.BMP", "i.avif", "folder/x y.Png"]) assert.equal(isImageTarget(t), true, t);
+  for (const t of ["Other note", "note.md", "note#Heading", "doc.pdf", "clip.mp4", "png", "My png notes"]) assert.equal(isImageTarget(t), false, t);
+  assert.equal(isImageTarget("pic.png#right"), true);
+  assert.equal(isImageTarget("<my pic.jpg>", true), true);
+  assert.equal(isImageTarget("https://example.com/a.png?w=200", true), true);
+  assert.equal(isImageTarget("https://example.com/image", true), true);
+  assert.equal(isImageTarget("data:image/png;base64,AAAA", true), true);
+  assert.equal(isImageTarget("Other%20note.md", true), false);
+  assert.equal(isImageTarget("notes/plan", true), false);
 });

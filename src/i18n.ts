@@ -9,7 +9,12 @@ let current: UiLang = "en";
 export function setUiLang(lang: UiLang): void {
   current = lang;
 }
-/** Obsidian stores its interface language in localStorage ("zh-TW", "zh", "en", …); null means English. */
+/**
+ * Obsidian's interface language code ("zh-TW", "zh", "en", …; from getLanguage() on 1.8.7+, else
+ * localStorage); null means English. Every Chinese variant, Simplified included (zh-CN, zh-Hans,
+ * zh-SG), gets the Traditional strings: there is no Simplified table, and Traditional reads better
+ * to a Simplified reader than English does.
+ */
 export function detectUiLang(stored: string | null | undefined): UiLang {
   return stored && stored.toLowerCase().startsWith("zh") ? "zh" : "en";
 }
@@ -22,7 +27,7 @@ const EN = {
   analyze: "Analyze note",
   reanalyze: "Re-analyze",
   empty: "Open a note and press Analyze. The tension curve of the whole note appears here; click a point to jump to that paragraph.",
-  engineHint: "Engine: {engine}. Switch it in the menu above; Ollama's address and the Anthropic API key are set in the plugin settings.",
+  engineHint: "Engine: {engine}. For a model-read curve, switch in the menu above to your own Claude Code (personal use, your own account), Ollama or the Anthropic API; Ollama's address and the API key are set in the plugin settings.",
   analyzing: "Analyzing…",
   analyzingLocal: "Analyzing… (a local model usually takes 20–30 seconds)",
   elapsed: "{m} min {s} s so far",
@@ -35,7 +40,7 @@ const EN = {
   openNoteFirst: "Open a note first",
   noFile: "This editor has no file",
   excluded: "This note is in an excluded folder and is not sent for analysis",
-  needApiKey: "Add an Anthropic API key in the settings, or switch the engine to Ollama",
+  needApiKey: "Add an Anthropic API key in the settings, or switch the engine to your Claude Code, Ollama or Instant (no key needed)",
   alreadyRunning: "An analysis is already running",
   noteNotFound: "Note not found",
   tooLong: "The note has {words} words, over the limit of {limit}; analyze one section instead",
@@ -68,7 +73,7 @@ const EN = {
   provThink: ", thinking",
   provCloud: "{model} (Anthropic, effort {effort})",
   sEngine: "Engine",
-  sEngineDesc: "Ollama: the note is sent only to the Ollama server at the URL you set (this computer by default); free, 20–30 s. Your Claude Code: the claude command already on this computer; a few seconds, no API key, counts against your Claude plan; the note is sent to Anthropic. Anthropic API: the same cloud with your own key. Instant: a rough curve from text cues, no model at all.",
+  sEngineDesc: "Ollama: the note is sent only to the Ollama server at the URL you set (this computer by default); free, 20–30 s. Your Claude Code (personal use, under your own Claude account and Anthropic's terms): the claude command already on this computer; a few seconds, no API key, counts against your Claude plan; the note is sent to Anthropic. Anthropic API: the same cloud with your own key. Instant (default): a rough curve from text cues, no model at all.",
   sOllama: "Ollama (local)",
   sAnthropic: "Anthropic API",
   sLogHeading: "Records",
@@ -88,7 +93,7 @@ const EN = {
   sNumPredictDesc: "Stops a looping model. The curve needs about 15 tokens per paragraph.",
   sApiKey: "API key",
   sApiKeyDesc: "Stored unencrypted in this plugin's data.json inside the vault, so it travels with any vault sync (Obsidian Sync, iCloud, git…). Do not commit or share {configDir}/plugins/storycraft-lens/data.json.",
-  sAnthropicModelDesc: "Sonnet is the default; Haiku is cheaper and fast enough for a curve.",
+  sAnthropicModelDesc: "Haiku is the default: cheap and good enough for a curve; Sonnet reads more carefully.",
   sEffort: "Effort",
   sEffortDesc: "Thinking depth and cost. \"high\" is the model default; \"medium\" is cheaper.",
   sMaxTokens: "max_tokens",
@@ -103,6 +108,7 @@ const EN = {
   provCli: "{model} (your Claude Code)",
   provInstant: "text cues, no model",
   provCliNotFound: "Claude Code command not found ({bin}). Install Claude Code or set its path in the plugin settings; or switch the engine there to Ollama or an Anthropic API key",
+  provCliCannotStart: "Found Claude Code ({bin}) but it could not start. If it was installed with npm it needs Node.js; install the native Claude Code or set its full path in the plugin settings",
   provCliNotLoggedIn: "Claude Code is not signed in. Run `claude` in a terminal, sign in, then try again",
   provCliFailed: "Claude Code failed: {detail}",
   provCliTimeout: "Claude Code gave no reply within {min} minutes",
@@ -111,6 +117,9 @@ const EN = {
   statusInstant: "Scoring from text cues…",
   costInstant: "instant",
   costPlan: "{s} s, on your Claude plan",
+  costUsd: "US${cost}",
+  timeoutOllama: " (Ollama may still be finishing the abandoned request, so the next one can wait behind it)",
+  unsupportedLang: "Only Chinese and English are supported for now",
 };
 export type StringKey = keyof typeof EN;
 
@@ -122,7 +131,7 @@ const ZH: Record<StringKey, string> = {
   analyze: "分析這篇",
   reanalyze: "重新分析",
   empty: "打開一篇筆記，按「分析這篇」。這裡會畫出整篇的張力曲線；點曲線上的點，就跳到那一段。",
-  engineHint: "引擎：{engine}。可在上方選單切換；Ollama 的位址和 Anthropic API key 要到插件設定頁填。",
+  engineHint: "引擎：{engine}。想要模型讀的曲線，可在上方選單改用你自己的 Claude Code（個人使用，走你自己的帳號）、Ollama 或 Anthropic API；Ollama 的位址和 API key 要到插件設定頁填。",
   analyzing: "分析中…",
   analyzingLocal: "分析中…（本機模型通常需要 20–30 秒）",
   elapsed: "已經 {m} 分 {s} 秒",
@@ -135,7 +144,7 @@ const ZH: Record<StringKey, string> = {
   openNoteFirst: "先打開一篇筆記",
   noFile: "這個編輯器沒有對應的檔案",
   excluded: "這篇筆記在排除資料夾裡，不會送出分析",
-  needApiKey: "先到設定頁填 Anthropic API key，或把分析引擎切成 Ollama",
+  needApiKey: "先到設定頁填 Anthropic API key，或把分析引擎切成你的 Claude Code、Ollama 或即時（都不用 key）",
   alreadyRunning: "已經有一次分析在進行中",
   noteNotFound: "找不到這篇筆記",
   tooLong: "正文有 {words} 字，超過 {limit} 字；請改用「只畫這一節」",
@@ -168,7 +177,7 @@ const ZH: Record<StringKey, string> = {
   provThink: "，thinking",
   provCloud: "{model}（Anthropic，effort {effort}）",
   sEngine: "分析引擎",
-  sEngineDesc: "Ollama：文章只會送到你設定的 Ollama 位址（預設是你自己的電腦），免費，20–30 秒。你的 Claude Code：用這台電腦上已裝好的 claude 指令，幾秒，不用 API key，算在你的 Claude 方案裡，文章會送到 Anthropic。Anthropic API：同樣的雲端，用你自己的 key。即時：只靠文字線索粗估，完全不用模型。",
+  sEngineDesc: "Ollama：文章只會送到你設定的 Ollama 位址（預設是你自己的電腦），免費，20–30 秒。你的 Claude Code（個人使用，走你自己的 Claude 帳號與 Anthropic 的條款）：用這台電腦上已裝好的 claude 指令，幾秒，不用 API key，算在你的 Claude 方案裡，文章會送到 Anthropic。Anthropic API：同樣的雲端，用你自己的 key。即時（預設）：只靠文字線索粗估，完全不用模型。",
   sOllama: "Ollama（本機）",
   sAnthropic: "Anthropic API",
   sLogHeading: "記錄",
@@ -188,7 +197,7 @@ const ZH: Record<StringKey, string> = {
   sNumPredictDesc: "避免模型跑不停。曲線每段大約需要 15 個 token。",
   sApiKey: "API key",
   sApiKeyDesc: "以明文存在 vault 內這個 plugin 的 data.json，會跟著任何 vault 同步（Obsidian Sync、iCloud、git…）一起走。不要提交或分享 {configDir}/plugins/storycraft-lens/data.json。",
-  sAnthropicModelDesc: "預設 Sonnet；Haiku 更便宜，畫曲線也夠用。",
+  sAnthropicModelDesc: "預設 Haiku：便宜，畫曲線也夠用；Sonnet 讀得更仔細。",
   sEffort: "Effort",
   sEffortDesc: "控制模型思考深度與花費。high 是模型預設；medium 便宜一點。",
   sMaxTokens: "max_tokens",
@@ -203,6 +212,7 @@ const ZH: Record<StringKey, string> = {
   provCli: "{model}（你的 Claude Code）",
   provInstant: "文字線索，沒有模型",
   provCliNotFound: "找不到 Claude Code 指令（{bin}）。先安裝 Claude Code 或到插件設定頁填它的路徑；或者在設定頁把引擎改成 Ollama 或 Anthropic API",
+  provCliCannotStart: "找到 Claude Code（{bin}）但無法啟動。若是用 npm 安裝的，需要 Node.js；請改裝原生版 Claude Code，或在設定頁填完整路徑",
   provCliNotLoggedIn: "Claude Code 還沒登入。在終端機執行 claude 登入後再試",
   provCliFailed: "Claude Code 執行失敗：{detail}",
   provCliTimeout: "Claude Code 在 {min} 分鐘內沒有回應",
@@ -211,6 +221,9 @@ const ZH: Record<StringKey, string> = {
   statusInstant: "用文字線索粗估中…",
   costInstant: "即時",
   costPlan: "{s} 秒，算在你的 Claude 方案",
+  costUsd: "US${cost}",
+  timeoutOllama: "（Ollama 可能還在跑上一次的請求，下一次會排在它後面）",
+  unsupportedLang: "目前只支援中、英文",
 };
 
 const STRINGS: Record<UiLang, Record<StringKey, string>> = { en: EN, zh: ZH };

@@ -65,8 +65,11 @@ const FENCE_OPEN_RE = /^\s{0,3}(`{3,}|~{3,})/;
 const LIST_OR_QUOTE_RE = /^\s{0,3}(?:[-*+]|\d+[.)])\s+|^\s{0,3}>/;
 /** table delimiter row such as `| --- | :-: |` or `---|---`; needs at least one pipe */
 const TABLE_DELIM_RE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;
-const IMAGE_TOKEN = String.raw`!\[\[[^\]]*\]\]|!\[[^\]]*\]\((?:\\.|[^()\\]|\([^()]*\))*\)`;
-const IMAGE_ONLY_RE = new RegExp(`^\\s*(?:${IMAGE_TOKEN})(?:\\s*(?:${IMAGE_TOKEN}))*\\s*$`);
+/** any embed: `![[…]]` (an image, or a transcluded note) or markdown `![alt](…)` */
+const EMBED_TOKEN = String.raw`!\[\[[^\]]*\]\]|!\[[^\]]*\]\((?:\\.|[^()\\]|\([^()]*\))*\)`;
+/** a line holding only embeds; whether any of them is an image is decided by isImageTarget */
+const EMBED_ONLY_RE = new RegExp(`^\\s*(?:${EMBED_TOKEN})(?:\\s*(?:${EMBED_TOKEN}))*\\s*$`);
+const IMAGE_EXT_RE = /\.(?:png|jpe?g|gif|webp|svg|heic|bmp|avif)$/i;
 const IMAGE_EXTRACT_RE = /!\[\[([^\]|]*)(?:\|[^\]]*)?\]\]|!\[[^\]]*\]\(((?:\\.|[^()\\]|\([^()]*\))*)\)/g;
 
 interface Fence {
@@ -166,9 +169,35 @@ function normalizeHeading(text: string): string {
   return text.trim().replace(/\s+/g, " ");
 }
 
+/**
+ * Whether an embed target is an image, by file extension. `![[Some note]]` and `![[note#Heading]]`
+ * transclude another note and are not images. For markdown `![](…)` an optional `<…>` wrapper and
+ * `"title"` are dropped, a URL's query or fragment is ignored, and a remote http(s) URL counts as
+ * an image unless it ends in `.md`.
+ */
+export function isImageTarget(target: string, markdownLink = false): boolean {
+  let t = target.trim();
+  if (markdownLink) {
+    t = t.replace(/\s+(?:"[^"]*"|'[^']*'|\([^)]*\))\s*$/, "").trim();
+    if (t.startsWith("<") && t.endsWith(">")) t = t.slice(1, -1).trim();
+    if (/^data:image\//i.test(t)) return true;
+    t = t.replace(/[?#].*$/, "");
+    // a remote `![](https://…)` renders as an image even without an extension; a `.md` one does not
+    if (/^https?:\/\//i.test(t) && !/\.md$/i.test(t)) return true;
+  } else {
+    t = t.replace(/#.*$/, "");
+  }
+  return IMAGE_EXT_RE.test(t.trim());
+}
+
+/** image targets on an embed-only line; transcluded notes are left out */
 function extractImages(line: string): string[] {
   const out: string[] = [];
-  for (const m of line.matchAll(IMAGE_EXTRACT_RE)) out.push((m[1] ?? m[2] ?? "").trim());
+  for (const m of line.matchAll(IMAGE_EXTRACT_RE)) {
+    const wiki = m[1];
+    const target = (wiki ?? m[2] ?? "").trim();
+    if (isImageTarget(target, wiki === undefined)) out.push(target);
+  }
   return out;
 }
 
@@ -179,7 +208,7 @@ function cleanCaption(line: string): string {
 function isCaptionLine(line: string): boolean {
   const t = line.trim();
   if (t === "") return false;
-  if (HEADING_RE.test(t) || HR_RE.test(t) || IMAGE_ONLY_RE.test(t) || fenceOpen(t)) return false;
+  if (HEADING_RE.test(t) || HR_RE.test(t) || EMBED_ONLY_RE.test(t) || fenceOpen(t)) return false;
   if (/^\s{0,3}(?:[-*+]|\d+[.)])\s+/.test(line)) return false;
   return charLength(cleanCaption(t)) <= CAPTION_MAX_CHARS;
 }
@@ -261,9 +290,11 @@ function tokenize(lines: (string | null)[], from: number): Block[] {
       continue;
     }
 
-    if (IMAGE_ONLY_RE.test(line)) {
+    if (EMBED_ONLY_RE.test(line)) {
       flush();
       const images = extractImages(line);
+      // a transcluded note is not prose of this piece and not an image: skip it, keep no caption
+      if (images.length === 0) continue;
       let caption: string | null = null;
       const next = lines[i + 1];
       if (typeof next === "string" && isCaptionLine(next)) {

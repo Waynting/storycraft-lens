@@ -24,6 +24,9 @@ export type LogEvent =
       paragraphs: number;
       tokens_in: number;
       tokens_out: number;
+      /** input tokens written to / read from the prompt cache; tokens_in is only the uncached rest (the Claude Code path reports almost everything here) */
+      tokens_cache_write: number;
+      tokens_cache_read: number;
       cost_usd: number;
       duration_ms: number;
       attempts: number;
@@ -153,6 +156,8 @@ export function reviewEvent(snapshot: ReviewSnapshot): LogEvent {
     paragraphs: snapshot.paragraphs.length,
     tokens_in: snapshot.usage.input_tokens,
     tokens_out: snapshot.usage.output_tokens,
+    tokens_cache_write: snapshot.usage.cache_creation_input_tokens ?? 0,
+    tokens_cache_read: snapshot.usage.cache_read_input_tokens ?? 0,
     cost_usd: snapshot.cost_usd,
     duration_ms: snapshot.duration_ms,
     attempts: snapshot.attempts,

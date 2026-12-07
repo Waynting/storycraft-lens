@@ -28,8 +28,9 @@ export interface StorycraftSettings {
 }
 
 export const DEFAULT_SETTINGS: StorycraftSettings = {
-  // the Claude Code most writers already have; Ollama and the API are a switch away in this tab
-  provider: "claude_cli",
+  // Instant needs nothing installed and sends nothing anywhere; the user's own Claude Code, Ollama and the API
+  // are opt-in (a third-party plugin should not ride the user's Claude plan by default)
+  provider: "instant",
   apiKey: "",
   model: DEFAULT_ANTHROPIC_CONFIG.model,
   effort: DEFAULT_ANTHROPIC_CONFIG.effort,
@@ -56,6 +57,7 @@ export class StorycraftSettingTab extends PluginSettingTab {
 
   display(): void {
     const { containerEl } = this;
+    this.plugin.refreshUiLang();
     containerEl.empty();
     const s = this.plugin.settings;
     const save = (): Promise<void> => this.plugin.saveSettings();
@@ -68,16 +70,17 @@ export class StorycraftSettingTab extends PluginSettingTab {
         d.addOption("ollama", t("sOllama"));
         d.addOption("anthropic", t("sAnthropic"));
         d.addOption("instant", t("sInstant"));
-        d.setValue(s.provider).onChange(async (v) => {
-          s.provider = v as ProviderKind;
-          await save();
+        // the engine in use, which is Instant for a session without Claude Code until the user picks one
+        d.setValue(this.plugin.activeProvider()).onChange(async (v) => {
+          await this.plugin.setProvider(v as ProviderKind);
           this.display();
         });
       });
 
-    if (s.provider === "ollama") this.renderOllama(containerEl, save);
-    else if (s.provider === "anthropic") this.renderAnthropic(containerEl, save);
-    else if (s.provider === "claude_cli") this.renderClaudeCli(containerEl, save);
+    const engine = this.plugin.activeProvider();
+    if (engine === "ollama") this.renderOllama(containerEl, save);
+    else if (engine === "anthropic") this.renderAnthropic(containerEl, save);
+    else if (engine === "claude_cli") this.renderClaudeCli(containerEl, save);
 
     new Setting(containerEl).setName(t("sLogHeading")).setHeading();
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { type SnapshotStore, errorRelPath, noteDir, noteSlug, readLatestSnapshotFrom, snapshotRelPath, snapshotsToPrune } from "../src/log";
+import { type SnapshotStore, errorRelPath, noteDir, noteSlug, readLatestSnapshotFrom, reviewEvent, snapshotRelPath, snapshotsToPrune } from "../src/log";
 import type { ReviewSnapshot } from "../src/review";
 
 function snap(note: string, ts: string): ReviewSnapshot {
@@ -94,4 +94,33 @@ test("snapshotsToPrune: keeps the newest 10 .json files, ignores other files", (
   assert.deepEqual(pruned, ["r/2026-12-01T00-00-00-000Z.json", "r/2026-12-02T00-00-00-000Z.json", "r/2026-12-03T00-00-00-000Z.json"]);
   assert.deepEqual(snapshotsToPrune(files.slice(0, 5)), []);
   assert.deepEqual(snapshotsToPrune(["a.json", "b.json"], 1), ["a.json"]);
+});
+
+test("reviewEvent: logs cache writes and reads next to tokens_in (0 when the provider reports none)", () => {
+  const base = {
+    version: 2,
+    note: "A/Draft.md",
+    ts: "2026-12-07T12:42:11.000Z",
+    scope: { kind: "note" },
+    provider: "claude_cli",
+    model: "haiku",
+    lang: "en",
+    words: 2500,
+    paragraphs: [{ p: 1 }, { p: 2 }],
+    cost_usd: 0.0165,
+    duration_ms: 12000,
+    attempts: 1,
+    curve: { points: [], missing: [] },
+  };
+  const cli = reviewEvent({ ...base, usage: { input_tokens: 2, output_tokens: 2069, cache_creation_input_tokens: 77483, cache_read_input_tokens: 0 } } as unknown as ReviewSnapshot);
+  assert.equal(cli.type, "review");
+  if (cli.type !== "review") return;
+  assert.equal(cli.tokens_in, 2);
+  assert.equal(cli.tokens_out, 2069);
+  assert.equal(cli.tokens_cache_write, 77483);
+  assert.equal(cli.tokens_cache_read, 0);
+  const ollama = reviewEvent({ ...base, provider: "ollama", usage: { input_tokens: 2893, output_tokens: 354 } } as unknown as ReviewSnapshot);
+  if (ollama.type !== "review") return;
+  assert.equal(ollama.tokens_cache_write, 0);
+  assert.equal(ollama.tokens_cache_read, 0);
 });

@@ -3,7 +3,8 @@
  * and inside Obsidian (requestUrl, which avoids CORS):
  *
  *  - anthropic: Messages API. Facts this code relies on (Anthropic's claude-api reference, models
- *      table cached 2026-11-03; checked 2026-12-06, never yet exercised against the live API):
+ *      table cached 2026-11-03; run live 2026-12-06 with Haiku 5.5 and Sonnet 5.5 on one Chinese
+ *      and one English note, snapshots in archive/day0-runs/):
  *      `anthropic-version: 2026-10-21`; temperature/top_p/top_k are rejected on that version;
  *      forced tool_choice is rejected on Sonnet 5.5 / Opus 5.5 / Fable 5.1+, so JSON comes from
  *      `output_config.format = {type: "json_schema", schema}` and arrives in a `text` block;
@@ -135,7 +136,9 @@ export type ProviderConfig = AnthropicConfig | OllamaConfig | ClaudeCliConfig | 
 export const DEFAULT_ANTHROPIC_CONFIG: Omit<AnthropicConfig, "apiKey"> = {
   kind: "anthropic",
   model: DEFAULT_MODEL,
-  effort: "high",
+  // measured 2026-12-07 on Haiku 5.5, Khiva zh+en: low tracks Sonnet as closely as high (Spearman 0.79–0.90 vs 0.88–0.94),
+  // at a quarter of the time (2.5–4 s vs 10–15 s) and half the cost; medium sometimes thinks for 2k tokens anyway
+  effort: "low",
   maxTokens: 4000,
   baseUrl: "https://api.anthropic.com",
   serverSideFallback: true,
@@ -319,7 +322,7 @@ export function estimateContext(promptChars: number, paragraphs: number, think: 
 interface AnthropicBody {
   model: string;
   max_tokens: number;
-  system: { type: "text"; text: string; cache_control?: { type: "ephemeral" } }[];
+  system: { type: "text"; text: string }[];
   messages: { role: "user"; content: string }[];
   output_config: { effort?: Effort; format: { type: "json_schema"; schema: Record<string, unknown> } };
   fallbacks?: "default";
@@ -332,7 +335,8 @@ export function buildAnthropicRequest(cfg: AnthropicConfig, args: RequestArgs): 
   const body: AnthropicBody = {
     model: cfg.model,
     max_tokens: anthropicOutputCap(cfg, args.paragraphs ?? 30),
-    system: [{ type: "text", text: args.system, cache_control: { type: "ephemeral" } }],
+    // no cache_control: the ~400-token system prompt is below the minimum cacheable length, so a marker would do nothing
+    system: [{ type: "text", text: args.system }],
     messages: [{ role: "user", content: args.user }],
     output_config: { format: { type: "json_schema", schema: args.schema } },
   };
@@ -506,6 +510,7 @@ async function requestViaCli(cfg: ClaudeCliConfig, args: RequestArgs, runner: Cl
   } catch (e) {
     const err = e as NodeJS.ErrnoException;
     if (err.code === "ENOENT") throw new ProviderError(t("provCliNotFound", { bin: cfg.bin }), undefined, false);
+    if (err.code === "CLAUDE_START_FAILED") throw new ProviderError(t("provCliCannotStart", { bin: cfg.bin }), undefined, false);
     if (err.name === "TimeoutError") throw new ProviderError(t("provCliTimeout", { min: Math.round(CLI_TIMEOUT_MS / 60000) }), undefined, false);
     throw new ProviderError(t("provCliFailed", { detail: err.message }), undefined, false);
   }

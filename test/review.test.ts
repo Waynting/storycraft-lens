@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DEFAULT_OLLAMA_CONFIG, type HttpFn, type HttpRequest } from "../src/provider";
+import { DEFAULT_INSTANT_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type HttpRequest } from "../src/provider";
 import { runReview, TooLongError, TooManyParagraphsError } from "../src/review";
 import { segment } from "../src/segment";
 import { mockCurve } from "./fixtures/mock-curve";
@@ -140,4 +140,17 @@ test("runReview: the word limit applies to section scope too, with section-speci
   const md = `# Title\n\n## Long section\n\n${body}\n`;
   const http: HttpFn = async () => ollamaReply("{}");
   await assert.rejects(runReview({ note: "long.md", markdown: md, scope: "section", cursorLine: 3, cfg, http }), (e: unknown) => e instanceof TooLongError && !(e instanceof TooManyParagraphsError) && !/one section instead/.test(e.message));
+});
+
+test("runReview: the word limit does not apply to the instant engine", async () => {
+  const body = Array.from({ length: 50 }, (_, i) => `Paragraph ${i + 1}. ${"word ".repeat(200).trim()}`).join("\n\n");
+  const http: HttpFn = async () => {
+    throw new Error("must not be called");
+  };
+  // the same piece is refused for a model engine…
+  await assert.rejects(runReview({ note: "long.md", markdown: body, scope: "note", cfg, http }), (e: unknown) => e instanceof TooLongError);
+  // …but the instant engine scores it without force
+  const snap = await runReview({ note: "long.md", markdown: body, scope: "note", cfg: DEFAULT_INSTANT_CONFIG, http });
+  assert.ok(snap.words > 8000);
+  assert.equal(snap.curve?.points.length, 50);
 });

@@ -139,3 +139,18 @@ v0.1 文件的前提是「首先是實驗裝置」，有採納率、新資訊率
 - `test-vault/README-測試用.md` 改寫成 v0.2 流程。
 - `.gitignore` 移除兩條指向個別私人文件的規則，改為一條 `archive/`。
 - 新增 `docs/index.html`（landing page，中英切換，無外部資源）、`docs/.nojekyll`、`vercel.json`。
+
+## 處理結果（2026-12-07 稍晚）
+
+| # | 狀態 |
+|---|---|
+| A1 | 已修：`--strict-mcp-config --mcp-config '{"mcpServers":{}}' --disable-slash-commands --setting-sources ""`，固定 cwd 在 `os.tmpdir()/storycraft-lens-cli`；`review` 事件新增 `tokens_cache_write`／`tokens_cache_read`。Obsidian 內的實際 token 數待重跑確認。 |
+| A2 | 已修：Windows 找 `claude.exe`／`claude.cmd`、補候選路徑、`.cmd` 盡量不經 shell；子程序 PATH 補 node 所在目錄；「找到但無法啟動」有獨立訊息。只有單元測試，未在 Windows 實跑。 |
+| A3、C1–C10 | 已修（C2 未做簡體翻譯；C4 只提示，不阻擋）。CI 與 release workflow 用 Node 24，尚未在 GitHub 上跑過。 |
+| B1 | 已查：名稱沒有撞名，不改；repo 已公開、fixture 已在歷史中，保留；Anthropic 的條款不允許第三方代替使用者走其 Claude 方案，所以**預設引擎改成「即時」**，Claude Code 改為手動選擇、標示個人使用。 |
+| B2 | 已查：`log.jsonl` 全是開發測試資料；v0.2 定位為工具，不是實驗。 |
+| B3 | 由 B1 的決定取代：預設已是即時，原本「找不到 Claude Code 就退回即時」的邏輯移除。 |
+| B4 | 已量（8 次 Haiku，US$0.0064）：low 與 high 跟 Sonnet 的相關相近，時間約 1/4、費用約一半；預設 effort 改為 `low`。 |
+| B5 | 已修：通用線索表、z 分數截 ±2 映到 1–5；Spearman 降到 0.33（中）／0.37（英），標記改 `cues-v2`。 |
+| C11 | 已補：`test/stubs/obsidian.ts` + happy-dom，`main`／`view`／`settings` 共 30 多個測試；跟隨筆記切換與縮放仍未測。 |
+| C12 | 已查：`.env` 從未進 git，歷史乾淨。 |

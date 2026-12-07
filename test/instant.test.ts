@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { instantCurve } from "../src/instant";
+import { INSTANT_MODEL, instantCurve, scale } from "../src/instant";
 import { DEFAULT_INSTANT_CONFIG, type HttpFn } from "../src/provider";
 import { runReview } from "../src/review";
 import { segment } from "../src/segment";
@@ -77,13 +77,45 @@ test("instantCurve: a one-paragraph note gets a middle score; an empty list is e
   assert.deepEqual(instantCurve([], "en").points, []);
 });
 
+test("instantCurve: a flat piece gives a flat curve near 3, not a full-range one", () => {
+  const towns = ["Bukhara", "Samarkand", "Nukus", "Urgench", "Termez", "Karshi", "Navoi", "Jizzakh", "Andijan", "Fergana", "Namangan", "Kokand"];
+  // only sentence length varies a little; min-max stretching used to turn this into 523423423421
+  const extra = ["", "old ", "small old "];
+  const md = towns.map((t, i) => `The old town of ${t} sits on a wide plain with ${i + 3} gates and a quiet ${extra[i % 3]}market square. Its streets are lined with low houses and ${extra[(i + 1) % 3]}shops selling bread and tea.`).join("\n\n");
+  const curve = instantCurve(segment(md).paragraphs, "en");
+  assert.equal(curve.points.length, towns.length);
+  const tension = curve.points.map((p) => p.tension);
+  assert.ok(tension.every((t) => t >= 2 && t <= 4), `flat text should stay near the middle: ${tension.join("")}`);
+  assert.ok(new Set(tension).size <= 2, `flat text should not use many levels: ${tension.join("")}`);
+  const zh = towns.map((_, i) => `這座古城坐落在平原上，有${i + 3}座城門和一個安靜的市集。街道兩旁是低矮的房子和賣麵包與茶的小店。`).join("\n\n");
+  const zt = instantCurve(segment(zh).paragraphs, "zh-Hant").points.map((p) => p.tension);
+  assert.ok(zt.every((t) => t === 3), `identical Chinese paragraphs should all be 3: ${zt.join("")}`);
+});
+
+test("scale: fixed z-score mapping, clipped to 1..5; zero spread is all 3", () => {
+  assert.deepEqual(scale([0.4, 0.4, 0.4]), [3, 3, 3]);
+  assert.deepEqual(scale([0, 0.01, -0.01, 0.02]), [3, 3, 3, 3]); // tiny spread is not stretched
+  const wide = scale([-50, -1, 0, 1, 50, 0, 0, 0, 0, 0]);
+  assert.ok(wide.every((t) => Number.isInteger(t) && t >= 1 && t <= 5), wide.join(""));
+  assert.equal(wide[0], 1);
+  assert.equal(wide[4], 5);
+});
+
+for (const [name, lang] of [["zh", "zh-Hant"], ["en", "en"]] as const) {
+  test(`instantCurve (${name}): every score is an integer in 1..5`, () => {
+    for (const md of [khiva, khivaEn, "短。\n\n危險！快跑！他尖叫著逃走！\n\nThe museum was founded in the 12th century and is located near the capital."]) {
+      for (const p of instantCurve(segment(md).paragraphs, lang).points) assert.ok(Number.isInteger(p.tension) && p.tension >= 1 && p.tension <= 5, `¶${p.p}: ${p.tension}`);
+    }
+  });
+}
+
 test("runReview with the instant engine makes no request and returns a v2 snapshot in milliseconds", async () => {
   const http: HttpFn = async () => {
     throw new Error("must not be called");
   };
   const snap = await runReview({ note: "khiva.md", markdown: khiva, scope: "note", cfg: DEFAULT_INSTANT_CONFIG, http });
   assert.equal(snap.provider, "instant");
-  assert.equal(snap.model, "cues-v1");
+  assert.equal(snap.model, INSTANT_MODEL);
   assert.equal(snap.curve?.points.length, 34);
   assert.equal(snap.usage.input_tokens, 0);
   assert.equal(snap.cost_usd, 0);

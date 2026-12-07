@@ -7,7 +7,7 @@ import { detectLanguage } from "../src/lang";
 import { noteSlug } from "../src/log";
 import { upgradeSnapshot } from "../src/review";
 import { segment } from "../src/segment";
-import { clipSummary, extractJson, repairJson, validateCurve } from "../src/validate";
+import { clipSummary, dropInvalidRefs, extractJson, looksSimplified, repairJson, validateCurve } from "../src/validate";
 import { mockCurve } from "./fixtures/mock-curve";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -228,4 +228,44 @@ test("validateCurve: on the last attempt an empty summary keeps the curve and le
   assert.equal(v.curve?.points.length, seg.paragraphs.length);
   assert.equal(v.curve?.summary, "");
   assert.ok(v.curve?.warnings.includes("the summary was empty"));
+});
+
+test("validateCurve: summary references to paragraphs that do not exist are dropped with a warning", () => {
+  const seg = segment(khiva); // 34 paragraphs
+  const v = validateCurve({ ...mockCurve(seg), summary: "張力在 ¶21–22 升到最高，¶99 之後落回。最該修的是 ¶31（¶40）。" }, seg.paragraphs, "zh-Hant");
+  assert.equal(v.ok, true);
+  assert.equal(v.curve?.summary, "張力在 ¶21–22 升到最高，之後落回。最該修的是 ¶31。");
+  assert.ok(v.curve?.warnings.some((w) => /¶99, ¶40/.test(w) && /do not exist/.test(w)), v.curve?.warnings.join(" | "));
+  // valid references leave the summary and the warnings untouched
+  const ok = validateCurve(mockCurve(seg), seg.paragraphs, "zh-Hant");
+  assert.equal(ok.curve?.summary, mockCurve(seg).summary);
+  assert.ok(!ok.curve?.warnings.some((w) => /cited/.test(w)));
+});
+
+test("dropInvalidRefs: ranges need both ends; English punctuation is tidied", () => {
+  const known = new Set([1, 2, 3, 4, 5]);
+  assert.deepEqual(dropInvalidRefs("Peaks at ¶3, then fix ¶9.", known), { text: "Peaks at ¶3, then fix.", invalid: [9] });
+  assert.deepEqual(dropInvalidRefs("Rises over ¶4-7 and ¶2–3.", known), { text: "Rises over and ¶2–3.", invalid: [7] });
+  assert.deepEqual(dropInvalidRefs("All fine at ¶ 5.", known), { text: "All fine at ¶ 5.", invalid: [] });
+});
+
+test("looksSimplified: two or more Simplified-only characters", () => {
+  assert.equal(looksSimplified("张力在这个段落升到最高，还没发现问题。"), true);
+  assert.equal(looksSimplified("張力在這個段落升到最高，還沒發現問題。"), false);
+  assert.equal(looksSimplified("張力在這個段落升到最高，只有一个字是簡體。"), false); // one stray character
+  assert.equal(looksSimplified("與其說是衝突，不如說是什麼也沒說。"), false); // 與/麼 forms; 与 and 么 are not in the list
+  assert.equal(looksSimplified("The tension rises at ¶21."), false);
+});
+
+test("validateCurve: a Simplified Chinese summary for a zh-Hant piece earns a retry; on the last attempt it is kept with a warning", () => {
+  const seg = segment(khiva);
+  const reply = { ...mockCurve(seg), summary: "张力从平缓的开场逐步升到高点，再快速落回。最该修的是 ¶1 的静态介绍，这里没有冲突。" };
+  const first = validateCurve(reply, seg.paragraphs, "zh-Hant");
+  assert.equal(first.ok, false);
+  assert.match(first.error ?? "", /Simplified Chinese/);
+  const last = validateCurve(reply, seg.paragraphs, "zh-Hant", { lastAttempt: true });
+  assert.equal(last.ok, true);
+  assert.ok(last.curve?.warnings.includes("the summary is in Simplified Chinese"));
+  // a zh-Hans piece may of course be summarised in Simplified
+  assert.equal(validateCurve(reply, seg.paragraphs, "zh-Hans").ok, true);
 });

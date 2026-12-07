@@ -1,0 +1,97 @@
+import { beforeEach, test } from "node:test";
+import assert from "node:assert/strict";
+import type { App } from "obsidian";
+import { t } from "../src/i18n";
+import { StorycraftSettingTab } from "../src/settings";
+import { makePlugin } from "./helpers/app";
+import { Notice } from "./stubs/obsidian";
+
+const MISSING = "/nonexistent/storycraft-test/claude";
+
+beforeEach(() => Notice.reset());
+
+async function tabFor(data: unknown) {
+  const made = makePlugin(data);
+  await made.plugin.onload();
+  const tab = new StorycraftSettingTab(made.app as unknown as App, made.plugin);
+  tab.display();
+  return { ...made, tab };
+}
+
+function names(tab: StorycraftSettingTab): string[] {
+  return Array.from(tab.containerEl.querySelectorAll(".setting-item-name")).map((e) => e.textContent ?? "");
+}
+function headings(tab: StorycraftSettingTab): string[] {
+  return Array.from(tab.containerEl.querySelectorAll(".setting-item-heading .setting-item-name")).map((e) => e.textContent ?? "");
+}
+function engineSelect(tab: StorycraftSettingTab): HTMLSelectElement {
+  return tab.containerEl.querySelector(".setting-item select") as HTMLSelectElement;
+}
+
+test("display: renders the engine menu, the engine's section and the records section", async () => {
+  const { tab } = await tabFor({ provider: "claude_cli", claudeBin: process.execPath });
+  assert.equal(names(tab)[0], t("sEngine"));
+  const select = engineSelect(tab);
+  assert.deepEqual(
+    Array.from(select.options).map((o) => o.value),
+    ["claude_cli", "ollama", "anthropic", "instant"],
+  );
+  assert.equal(select.value, "claude_cli");
+  assert.deepEqual(headings(tab), ["Claude Code", t("sLogHeading")]);
+  assert.ok(names(tab).includes(t("sLogDir")));
+  assert.ok(names(tab).includes(t("sExcluded")));
+});
+
+test("display: a fresh install shows Instant with no engine section", async () => {
+  const { tab } = await tabFor({});
+  assert.equal(engineSelect(tab).value, "instant");
+  assert.deepEqual(headings(tab), [t("sLogHeading")]);
+});
+
+test("display: each engine shows its own section", async () => {
+  assert.deepEqual(headings((await tabFor({ provider: "ollama" })).tab), ["Ollama", t("sLogHeading")]);
+  assert.deepEqual(headings((await tabFor({ provider: "anthropic" })).tab), ["Anthropic", t("sLogHeading")]);
+  assert.deepEqual(headings((await tabFor({ provider: "instant" })).tab), [t("sLogHeading")]);
+});
+
+test("changing the engine calls setProvider, saves it and re-renders", async () => {
+  const { tab, plugin, stub } = await tabFor({ claudeBin: MISSING });
+  const calls: string[] = [];
+  const real = plugin.setProvider.bind(plugin);
+  plugin.setProvider = async (kind) => {
+    calls.push(kind);
+    await real(kind);
+  };
+  const select = engineSelect(tab);
+  select.value = "ollama";
+  select.dispatchEvent(new window.Event("change"));
+  await new Promise((r) => setImmediate(r));
+
+  assert.deepEqual(calls, ["ollama"]);
+  assert.equal((stub.saved.at(-1) as Record<string, unknown>).provider, "ollama");
+  assert.equal(engineSelect(tab).value, "ollama");
+  assert.deepEqual(headings(tab), ["Ollama", t("sLogHeading")]);
+});
+
+test("the log folder field trims slashes and saves", async () => {
+  const { tab, plugin, stub } = await tabFor({ provider: "instant" });
+  const input = Array.from(tab.containerEl.querySelectorAll(".setting-item")).find((el) => el.querySelector(".setting-item-name")?.textContent === t("sLogDir"))!.querySelector("input") as HTMLInputElement;
+  assert.equal(input.value, ".storycraft");
+  input.value = "/Logs/Lens/";
+  input.dispatchEvent(new window.Event("input"));
+  await new Promise((r) => setImmediate(r));
+  assert.equal(plugin.settings.logDir, "Logs/Lens");
+  assert.equal((stub.saved.at(-1) as Record<string, unknown>).logDir, "Logs/Lens");
+  assert.equal((stub.saved.at(-1) as Record<string, unknown>).provider, "instant");
+});
+
+test("saving another setting before an engine is chosen does not write the default engine", async () => {
+  const { tab, stub } = await tabFor(null);
+  const textarea = tab.containerEl.querySelector("textarea") as HTMLTextAreaElement;
+  textarea.value = "Private\n/Drafts/secret/\n";
+  textarea.dispatchEvent(new window.Event("input"));
+  await new Promise((r) => setImmediate(r));
+  const saved = stub.saved.at(-1) as Record<string, unknown>;
+  assert.deepEqual(saved.excludedFolders, ["Private", "Drafts/secret"]);
+  assert.ok(!("provider" in saved));
+});

@@ -39,12 +39,41 @@ export interface CliRequest {
   lang?: Lang;
 }
 
+/** an MCP config with no servers; with --strict-mcp-config it keeps every user, project and claude.ai server out */
+export const EMPTY_MCP_CONFIG = '{"mcpServers":{}}';
+
 /**
  * `claude -p` with structured output. No `--bare` (it drops the login), `--tools ""` so the model
  * never reads files or runs commands, no session persistence. The note goes through stdin.
+ *
+ * `claude -p` is a full Claude Code session: without the next flags it loads the user's MCP servers,
+ * claude.ai connectors, plugins, hooks and skills into the prompt (measured: ~77k input tokens for a
+ * 3.5k-token note). `--strict-mcp-config` with an empty `--mcp-config` drops every MCP server,
+ * `--disable-slash-commands` the skills, `--setting-sources ""` the user/project/local settings
+ * (hooks, plugins). Measured: the login still works and a one-line prompt is 573 tokens.
+ * Each item is one argv entry for spawn, so there is no shell quoting here.
  */
 export function buildCliArgs(cfg: ClaudeCliConfig, req: CliRequest): string[] {
-  return ["-p", "--no-session-persistence", "--output-format", "json", "--model", cfg.model, "--tools", "", "--json-schema", JSON.stringify(req.schema), "--system-prompt", req.system];
+  return [
+    "-p",
+    "--no-session-persistence",
+    "--output-format",
+    "json",
+    "--model",
+    cfg.model,
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--mcp-config",
+    EMPTY_MCP_CONFIG,
+    "--disable-slash-commands",
+    "--setting-sources",
+    "",
+    "--json-schema",
+    JSON.stringify(req.schema),
+    "--system-prompt",
+    req.system,
+  ];
 }
 
 /** the `--output-format json` document of Claude Code 2.1 (fields we read) */

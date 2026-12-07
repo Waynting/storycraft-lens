@@ -39,3 +39,34 @@ export function detectLanguage(text: string): Lang {
   }
   return hans > hant ? "zh-Hans" : "zh-Hant";
 }
+
+const KANA_RE = /[\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+/** letters that are neither Han nor plain ASCII: Hangul, Cyrillic, Arabic, Thai, accented Latin… */
+const OTHER_LETTER_RE = /[^\P{L}A-Za-z\p{Script=Han}]/gu;
+/** the commonest English function words; they make up a quarter or more of any English prose */
+const EN_FUNCTION_WORDS = new Set("the and of to a in is it that was i for on with as you he she we they at be this but not his her my me had have are were from by".split(" "));
+
+/**
+ * Whether the prompts fit this note: only Chinese and English have one. detectLanguage still picks
+ * the closest prompt for anything else (Japanese → Chinese, French → English); this says it is a guess.
+ * Japanese is told apart by its kana, other scripts by their letters, other Latin-script languages
+ * by the near absence of English function words.
+ */
+export function isSupportedLanguage(text: string): boolean {
+  const prose = proseOnly(text);
+  const han = prose.match(HAN_RE)?.length ?? 0;
+  const kana = prose.match(KANA_RE)?.length ?? 0;
+  const latinWords = prose.match(LATIN_WORD_RE) ?? [];
+  const asciiLetters = latinWords.reduce((n, w) => n + w.length, 0);
+  const other = (prose.match(OTHER_LETTER_RE)?.length ?? 0) - kana;
+  const letters = han + kana + asciiLetters + other;
+  if (letters === 0) return true;
+  // a few kana (a quoted name, a ノ in a title) do not make a Chinese note Japanese
+  if (kana >= 10 && kana >= (han + kana) * 0.1) return false;
+  if (other > letters * 0.2) return false;
+  if (detectLanguage(text) === "en" && latinWords.length >= 30) {
+    const fn = latinWords.filter((w) => EN_FUNCTION_WORDS.has(w.toLowerCase())).length;
+    if (fn < latinWords.length * 0.08) return false;
+  }
+  return true;
+}

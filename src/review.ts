@@ -123,7 +123,8 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
   const status = args.onStatus ?? (() => undefined);
   const { paragraphs, sections, scopeInfo, words } = prepare(args.markdown, args.scope, args.cursorLine);
   if (paragraphs.length === 0) throw new NoParagraphsError();
-  if (!args.force && words > LONG_PIECE_WORDS) throw new TooLongError(words, LONG_PIECE_WORDS, args.scope);
+  // the word limit protects a model's context and output cap; the instant engine has neither
+  if (!args.force && args.cfg.kind !== "instant" && words > LONG_PIECE_WORDS) throw new TooLongError(words, LONG_PIECE_WORDS, args.scope);
   // the reply needs ~15 output tokens per paragraph; past this the output cap would cut it off
   const paragraphLimit = maxParagraphs(args.cfg);
   if (paragraphs.length > paragraphLimit) throw new TooManyParagraphsError(paragraphs.length, paragraphLimit, words);
@@ -217,7 +218,7 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
       attemptErrors.push(lastError);
       continue;
     }
-    const v = validateCurve(parsedJson, paragraphs, lang, { allowEmptySummary: attempts === MAX_ATTEMPTS });
+    const v = validateCurve(parsedJson, paragraphs, lang, { lastAttempt: attempts === MAX_ATTEMPTS });
     if (v.ok && v.curve) {
       curve = v.curve;
       lastError = null;

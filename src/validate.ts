@@ -158,13 +158,62 @@ export function clipSummary(summary: string, lang: Lang): string {
   return `${join(target.max - 1).replace(/[\s，、,;；:：]+$/, "")}…`;
 }
 
-export function validateCurve(raw: unknown, paragraphs: Paragraph[], lang: Lang, opts: { allowEmptySummary?: boolean } = {}): Validation {
+/**
+ * Common characters that exist only in Simplified Chinese: each has a different Traditional form
+ * (這個們說時會對過還沒發現開關問題車門見長東為從書買賣樂習親認讓論設證該邊進遠運連選讀誰調資) and none is
+ * in Big5. 与 and 么 are left out on purpose: both are also valid Traditional characters.
+ */
+const SIMPLIFIED_ONLY = new Set(Array.from("这个们说时会对过还没发现开关问题车门见长东为从书买卖乐习亲认让论设证该边进远运连选读谁调资"));
+/** a single stray character could be a quote; two or more means the summary was written in Simplified */
+const SIMPLIFIED_MIN_HITS = 2;
+
+/** True when a summary meant to be Traditional Chinese is (mostly) written in Simplified characters. */
+export function looksSimplified(text: string): boolean {
+  let hits = 0;
+  for (const ch of text) if (SIMPLIFIED_ONLY.has(ch) && ++hits >= SIMPLIFIED_MIN_HITS) return true;
+  return false;
+}
+
+/** `¶12`, `¶ 12`, or a range `¶21–22` / `¶21-22` */
+const PARA_REF_RE = /(\s?)¶\s*(\d+)(?:\s*[–—~-]\s*(\d+))?/g;
+
+/**
+ * Drop summary references to paragraphs that do not exist (the reader would click or look for a
+ * ¶ that is not there). A range is kept only when both ends exist. Returns the cleaned text and
+ * the bad numbers, for a warning; a retry is not worth its cost for this.
+ */
+export function dropInvalidRefs(summary: string, known: Set<number>): { text: string; invalid: number[] } {
+  const invalid: number[] = [];
+  const text = summary.replace(PARA_REF_RE, (whole, _space: string, a: string, b: string | undefined) => {
+    const bad = [Number(a), ...(b === undefined ? [] : [Number(b)])].filter((n) => !known.has(n));
+    if (bad.length === 0) return whole;
+    invalid.push(...bad);
+    return "";
+  });
+  if (invalid.length === 0) return { text: summary, invalid };
+  const tidy = text
+    .replace(/[（(]\s*[)）]/g, "") // "(¶99)" left as "()"
+    .replace(/\s+([,.;:!?，。；：！？、])/g, "$1")
+    .replace(/([，。；：！？、（「])\s+/g, "$1")
+    .replace(/、([，。；！？])/g, "$1")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return { text: tidy, invalid };
+}
+
+export function validateCurve(raw: unknown, paragraphs: Paragraph[], lang: Lang, opts: { allowEmptySummary?: boolean; lastAttempt?: boolean } = {}): Validation {
   const parsed = parseCurveReply(raw);
   if (!parsed.success) return { ok: false, error: `${parsed.error.path}: ${parsed.error.message}`, curve: null };
+  const lastAttempt = opts.lastAttempt ?? opts.allowEmptySummary ?? false;
   // an empty summary earns a retry, but on the last attempt good scores are still worth showing
-  if (parsed.data.summary.trim() === "" && !opts.allowEmptySummary) {
+  if (parsed.data.summary.trim() === "" && !lastAttempt) {
     const target = lang === "en" ? `${SUMMARY_TARGET.en.min}–${SUMMARY_TARGET.en.max} words` : `${SUMMARY_TARGET.zh.min}–${SUMMARY_TARGET.zh.max} characters`;
     return { ok: false, error: `summary: empty; write a summary of ${target}`, curve: null };
+  }
+  // same for a Traditional Chinese piece summarised in Simplified (small local models do this)
+  const simplified = lang === "zh-Hant" && looksSimplified(parsed.data.summary);
+  if (simplified && !lastAttempt) {
+    return { ok: false, error: "summary: written in Simplified Chinese; write it in Traditional Chinese (繁體中文)", curve: null };
   }
   const known = new Set(paragraphs.map((p) => p.p));
   const seen = new Map<number, number>();
@@ -194,5 +243,8 @@ export function validateCurve(raw: unknown, paragraphs: Paragraph[], lang: Lang,
   const distinct = new Set(points.map((x) => x.tension)).size;
   if (points.length >= 6 && distinct === 1) warnings.push("every paragraph got the same score");
   if (parsed.data.summary.trim() === "") warnings.push("the summary was empty");
-  return { ok: true, error: null, curve: { points, summary: clipSummary(parsed.data.summary, lang), missing, warnings } };
+  if (simplified) warnings.push("the summary is in Simplified Chinese");
+  const refs = dropInvalidRefs(parsed.data.summary, known);
+  if (refs.invalid.length) warnings.push(`the summary cited ¶${refs.invalid.join(", ¶")}, which do not exist; removed`);
+  return { ok: true, error: null, curve: { points, summary: clipSummary(refs.text, lang), missing, warnings } };
 }

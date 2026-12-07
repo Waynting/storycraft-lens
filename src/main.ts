@@ -1,11 +1,14 @@
-import { type Editor, MarkdownView, type MarkdownFileInfo, Notice, Plugin, TFile, type WorkspaceLeaf, requestUrl } from "obsidian";
+import { existsSync } from "fs";
+import { type Editor, MarkdownView, type MarkdownFileInfo, Notice, Plugin, TFile, type WorkspaceLeaf, getLanguage, requestUrl } from "obsidian";
 import { detectUiLang, setUiLang, t } from "./i18n";
+import { isSupportedLanguage } from "./lang";
 import { locateParagraph } from "./locate";
 import { type LogEventBody, reviewEvent } from "./log";
-import { nodeCli } from "./node-cli";
-import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_INSTANT_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type ProviderConfig, ProviderError } from "./provider";
+import { nodeCli, resolveClaudeBin } from "./node-cli";
+import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_INSTANT_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type ProviderConfig, ProviderError, type ProviderKind } from "./provider";
 import { NoParagraphsError, type ReviewSnapshot, type ScopeKind, TooLongError, runReview } from "./review";
 import { DEFAULT_SETTINGS, StorycraftSettingTab, type StorycraftSettings } from "./settings";
+import { INSTANT_MODEL } from "./instant";
 import { VaultLogSink } from "./vault-sink";
 import { StorycraftView, VIEW_TYPE } from "./view";
 
@@ -22,9 +25,11 @@ export default class StorycraftLensPlugin extends Plugin {
   private lastMarkdown: MarkdownView | null = null;
   /** bumps on every panel sync, so a slow disk read for an older note is dropped */
   private syncSeq = 0;
+  /** false while the saved data has no engine: the default is then not written back, so it can still change */
+  private providerChosen = false;
 
   async onload(): Promise<void> {
-    setUiLang(detectUiLang(window.localStorage.getItem("language")));
+    this.refreshUiLang();
     await this.loadSettings();
     this.sink = new VaultLogSink(this.app, () => this.settings.logDir);
 
@@ -62,11 +67,34 @@ export default class StorycraftLensPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    this.settings = { ...DEFAULT_SETTINGS, ...((await this.loadData()) as Partial<StorycraftSettings> | null) };
+    const saved = (await this.loadData()) as Partial<StorycraftSettings> | null;
+    this.providerChosen = saved !== null && typeof saved === "object" && "provider" in saved;
+    this.settings = { ...DEFAULT_SETTINGS, ...saved };
   }
   async saveSettings(): Promise<void> {
-    await this.saveData(this.settings);
+    const data: Partial<StorycraftSettings> = { ...this.settings };
+    if (!this.providerChosen) delete data.provider;
+    await this.saveData(data);
   }
+
+  /** Re-read Obsidian's interface language; cheap, so the panel and the settings tab call it on every render. */
+  refreshUiLang(): void {
+    // getLanguage() exists from Obsidian 1.8.7; minAppVersion is older, so feature-detect it
+    const fromApi = typeof getLanguage === "function" ? getLanguage() : null;
+    setUiLang(detectUiLang(fromApi || window.localStorage.getItem("language")));
+  }
+
+  /** The engine in use. */
+  activeProvider(): ProviderKind {
+    return this.settings.provider;
+  }
+  /** An engine picked by the user (panel menu or settings): saved from now on. */
+  async setProvider(kind: ProviderKind): Promise<void> {
+    this.settings.provider = kind;
+    this.providerChosen = true;
+    await this.saveSettings();
+  }
+
 
   // ------------------------------------------------------------------ which note
 
@@ -228,8 +256,11 @@ export default class StorycraftLensPlugin extends Plugin {
         await this.safeSink(() => this.sink.appendEvent(reviewEvent(snapshot)));
         const seconds = (snapshot.duration_ms / 1000).toFixed(0);
         const cost =
-          snapshot.provider === "anthropic" ? `${snapshot.cost_usd.toFixed(3)}` : snapshot.provider === "claude_cli" ? t("costPlan", { s: seconds }) : snapshot.provider === "instant" ? t("costInstant") : t("seconds", { s: seconds });
-        new Notice(snapshot.curve ? t("done", { n: snapshot.curve.points.length, cost }) : t("doneFailed", { path: path ?? "—" }));
+          snapshot.provider === "anthropic" ? t("costUsd", { cost: snapshot.cost_usd.toFixed(3) }) : snapshot.provider === "claude_cli" ? t("costPlan", { s: seconds }) : snapshot.provider === "instant" ? t("costInstant") : t("seconds", { s: seconds });
+        const done = snapshot.curve ? t("done", { n: snapshot.curve.points.length, cost }) : t("doneFailed", { path: path ?? "—" });
+        // a Japanese, Korean, French… note was scored with the closest prompt; say so instead of staying silent
+        const langNote = isSupportedLanguage(snapshot.paragraphs.map((p) => p.text).join("\n")) ? "" : `\n${t("unsupportedLang")}`;
+        new Notice(done + langNote);
       } catch (e) {
         const known = e instanceof TooLongError || e instanceof NoParagraphsError;
         let msg = known ? e.message : t("failed", { error: (e as Error).message });
@@ -249,7 +280,7 @@ export default class StorycraftLensPlugin extends Plugin {
               review: started.toISOString(),
               scope,
               provider: cfg.kind,
-              model: cfg.kind === "instant" ? "cues-v1" : cfg.model,
+              model: cfg.kind === "instant" ? INSTANT_MODEL : cfg.model,
               error: (e as Error).message,
               duration_ms: Date.now() - started.getTime(),
               raw_path: rawPath,
@@ -284,7 +315,7 @@ export default class StorycraftLensPlugin extends Plugin {
 
   providerConfig(): ProviderConfig {
     const s = this.settings;
-    switch (s.provider) {
+    switch (this.activeProvider()) {
       case "ollama":
         return { ...DEFAULT_OLLAMA_CONFIG, baseUrl: s.ollamaUrl, model: s.ollamaModel, think: s.ollamaThink, numCtx: s.ollamaNumCtx, numPredict: s.ollamaNumPredict };
       case "claude_cli":
@@ -333,12 +364,13 @@ export default class StorycraftLensPlugin extends Plugin {
   async jumpToParagraph(snapshot: ReviewSnapshot, p: number): Promise<void> {
     const para = snapshot.paragraphs.find((x) => x.p === p);
     if (!para) return;
-    void this.log(snapshot, { type: "jump", p });
     const leaf = await this.leafForNote(snapshot.note);
     if (!leaf) {
       new Notice(t("noteNotFound"));
       return;
     }
+    // logged only once the note is found: a click on a deleted or renamed note is not a use of the curve
+    void this.log(snapshot, { type: "jump", p });
     await this.app.workspace.revealLeaf(leaf);
     if (!(leaf.view instanceof MarkdownView)) {
       new Notice(t("noteNotFound"));
@@ -373,7 +405,9 @@ function obsidianHttp(cfg: ProviderConfig): HttpFn {
   return async (req) => {
     let timer: number | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = window.setTimeout(() => reject(new RequestTimeoutError(t("timeout", { min: REQUEST_TIMEOUT_MS / 60000, who }))), REQUEST_TIMEOUT_MS);
+      // requestUrl cannot be aborted: Ollama keeps generating the abandoned reply and queues the next request behind it
+      const hint = cfg.kind === "ollama" ? t("timeoutOllama") : "";
+      timer = window.setTimeout(() => reject(new RequestTimeoutError(t("timeout", { min: REQUEST_TIMEOUT_MS / 60000, who }) + hint)), REQUEST_TIMEOUT_MS);
     });
     try {
       const res = await Promise.race([requestUrl({ url: req.url, method: req.method, headers: req.headers, body: req.body, contentType: "application/json", throw: false }), timeout]);

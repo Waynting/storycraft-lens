@@ -10,10 +10,10 @@ The panel has one engine menu, one button, one summary and one curve. Nothing el
 
 The plugin splits the note into paragraphs (frontmatter removed), sends them to a language model in one request, and asks for a tension score per paragraph plus a two-sentence summary. You choose the engine in the panel's menu or in the settings:
 
-- **Your Claude Code** (default): the `claude` command already installed and signed in on this computer, run headless (`claude -p`) with no tools and no saved session; the note goes in through stdin. No API key; each curve counts against your Claude plan. About 12 s with Haiku.
+- **Your Claude Code** (opt-in, personal use): the `claude` command already installed and signed in on this computer, run headless (`claude -p`) with no tools, no MCP servers and no saved session; the note goes in through stdin. It runs under your own Claude account and Anthropic's terms; the plugin never reads or stores your credentials. No API key; each curve counts against your Claude plan. About 12 s with Haiku.
 - **Ollama**: a model running through Ollama, by default on your own computer. Free. About 20–30 s per note with the default model `qwen3.5:9b` on an Apple Silicon Mac with 24 GB RAM.
 - **Anthropic API**: a few seconds. Needs your own Anthropic API key (Haiku 5.5 by default); usage is billed to your Anthropic account.
-- **Instant**: no model at all. A rough curve from text cues (action, conflict, dialogue and exposition markers) in a few milliseconds; the summary says it is a draft.
+- **Instant** (default): no model at all. A rough curve from text cues (action, conflict, dialogue and exposition markers) in a few milliseconds; the summary says it is a draft.
 
 Desktop only (`isDesktopOnly: true`).
 
@@ -25,9 +25,9 @@ Desktop only (`isDesktopOnly: true`).
 2. Create the folder `<vault>/.obsidian/plugins/storycraft-lens/` and copy the three files into it.
 3. In Obsidian, open Settings → Community plugins, reload the plugin list, and enable **Storycraft Lens**.
 
-### Claude Code setup (default engine)
+### Claude Code setup (optional)
 
-Install Claude Code and sign in once (run `claude` in a terminal). The plugin looks for the command on PATH and in the usual places (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`); if yours is elsewhere, enter its full path in the settings.
+Pick "Your Claude Code" in the panel menu or the settings. Install Claude Code and sign in once (run `claude` in a terminal). On Windows the plugin looks for `claude.exe` or `claude.cmd`. The plugin looks for the command on PATH and in the usual places (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`); if yours is elsewhere, enter its full path in the settings.
 
 ### Ollama setup (optional)
 
@@ -98,14 +98,14 @@ MIT. See [LICENSE](LICENSE).
 
 在側欄畫出目前筆記的**張力曲線**：一段一個點，點一下跳到那一段；曲線上方一句 50–100 字（英文 30–60 個詞）的簡評，說整篇的形狀和最該修的一處。中文（繁／簡）與英文筆記都可以。背後是一次很小的模型呼叫（每段一個 1–5 的分數加兩句話），本機 9B 模型約 20–30 秒。
 
-分析引擎四選一，預設是「你的 Claude Code」；想用 Ollama 或 Anthropic API，到設定頁切換（側欄的空白狀態也會提醒）：
+分析引擎四選一，預設是「即時」（什麼都不用裝、不送出任何東西）；想要模型讀的曲線，在側欄選單或設定頁改成「你的 Claude Code」、Ollama 或 Anthropic API（側欄的空白狀態也會提醒）。「你的 Claude Code」是給個人使用的選項：走你自己的 Claude 帳號與 Anthropic 的條款，插件不讀也不存任何憑證。
 
 | 引擎 | 要準備什麼 | 一次多久 | 文章去哪 | 曲線品質（希瓦實測） |
 |---|---|---|---|---|
-| **你的 Claude Code**（預設） | 電腦上已裝並登入 Claude Code | 約 12 秒（haiku） | Anthropic，算在你的 Claude 方案 | 最好，簡評最準 |
+| **你的 Claude Code**（個人使用，需手動選） | 電腦上已裝並登入 Claude Code | 約 12 秒（haiku） | Anthropic，算在你的 Claude 方案 | 最好，簡評最準 |
 | **Ollama** | 裝 Ollama、拉 `qwen3.5:9b` | 20–30 秒 | 只到本機 | 好，有雜訊 |
 | **Anthropic API** | 自己的 API key（預設 Haiku） | 幾秒 | Anthropic，按 token 計費 | 好（12-06 用 Haiku 與 Sonnet 實跑） |
-| **即時** | 什麼都不用 | 毫秒 | 不離開本機 | 粗稿：只靠文字線索，和 9b 曲線相關 0.35–0.48 |
+| **即時**（預設） | 什麼都不用 | 毫秒 | 不離開本機 | 粗稿：只靠文字線索，和 9b 曲線相關 0.33–0.37（Spearman，同一篇內測，換文章會更低） |
 
 「你的 Claude Code」引擎是直接呼叫使用者電腦上的 `claude -p --output-format json --json-schema …`，不開工具、不存 session，文章從 stdin 送進去；不用 API key。「即時」引擎用手寫的中英文線索表（動作、衝突、對話、標點、句長、解說與反思標記）算分、平滑後壓成 1–5，當作沒有模型時的粗稿，簡評會註明。曾試過在 Obsidian 內用 WebGPU 跑 Qwen3-1.7B：跑得通、載入 4 秒、但曲線幾乎是平的（和 9b 相關 0 到 -0.35），所以沒有內建。
 

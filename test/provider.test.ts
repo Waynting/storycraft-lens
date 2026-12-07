@@ -23,7 +23,7 @@ import {
 
 const args = { system: "SYS", user: "USER", schema: { type: "object", properties: {}, required: [], additionalProperties: false } };
 const ollama = { ...DEFAULT_OLLAMA_CONFIG, model: "qwen3.5:9b" };
-const anthropic = { ...DEFAULT_ANTHROPIC_CONFIG, model: "claude-sonnet-5-5", apiKey: "k" };
+const anthropic = { ...DEFAULT_ANTHROPIC_CONFIG, model: "claude-sonnet-5-5", effort: "high" as const, apiKey: "k" };
 
 function fakeHttp(responses: { status: number; body: unknown; headers?: Record<string, string> }[]): { http: HttpFn; calls: HttpRequest[] } {
   const calls: HttpRequest[] = [];
@@ -117,6 +117,8 @@ test("anthropic request: 2026-10-21 version, structured output, no temperature, 
   assert.deepEqual(body["output_config"], { effort: "high", format: { type: "json_schema", schema: args.schema } });
   assert.equal(body["max_tokens"], anthropicOutputCap(anthropic, 34));
   assert.ok((body["max_tokens"] as number) > 4000, "thinking reserve on top of the reply");
+  // the system prompt is below the minimum cacheable length, so it carries no cache_control marker
+  assert.deepEqual(body["system"], [{ type: "text", text: "SYS" }]);
 });
 
 test("anthropic request: fallback only where the model accepts it, effort only for known models", () => {
@@ -295,4 +297,9 @@ test("anthropic: connection failure is retried once, then surfaces a translated 
   };
   await assert.rejects(requestReport(anthropic, http, args, { sleep: async () => undefined }), /(Connection failed|連線失敗): ENOTFOUND/);
   assert.equal(n, 2);
+});
+
+test("anthropic default: Haiku at effort low (measured 2026-12-07)", () => {
+  assert.equal(DEFAULT_ANTHROPIC_CONFIG.model, "claude-haiku-5-5");
+  assert.equal(DEFAULT_ANTHROPIC_CONFIG.effort, "low");
 });
