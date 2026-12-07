@@ -5,5 +5,6 @@
   "minAppVersion": "1.5.0",
   "description": "Draws a tension curve of the current note in the side panel, one point per paragraph, with a short summary; click a point to jump to that paragraph. Works on Chinese and English notes.",
   "author": "威廷",
+  "authorUrl": "https://github.com/Waynting",
   "isDesktopOnly": true
 }
