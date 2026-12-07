@@ -109,7 +109,7 @@ export interface AnthropicConfig {
   /** minimum `max_tokens`; the request raises it from the paragraph count (see anthropicOutputCap) */
   maxTokens: number;
   baseUrl: string;
-  /** opt into server-side refusal fallback (recommended by the API docs); sent only to models that accept it */
+  /** opt into server-side refusal fallback: Anthropic re-runs a refused request on another of its models; sent only to models that accept it */
   serverSideFallback: boolean;
 }
 
@@ -143,7 +143,8 @@ export const DEFAULT_ANTHROPIC_CONFIG: Omit<AnthropicConfig, "apiKey"> = {
   effort: "low",
   maxTokens: 4000,
   baseUrl: "https://api.anthropic.com",
-  serverSideFallback: true,
+  // off by default after 0.3.0: a refused request then fails instead of being re-run on another Anthropic model
+  serverSideFallback: false,
 };
 
 export const DEFAULT_OLLAMA_CONFIG: OllamaConfig = {

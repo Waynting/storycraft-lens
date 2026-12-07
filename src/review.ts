@@ -10,7 +10,7 @@ import { INSTANT_MODEL, instantCurve } from "./instant";
 import { type CliRunner, describeProvider, type Effort, type HttpFn, maxParagraphs, type ProviderConfig, ProviderError, type ProviderKind, requestReport, type SchemaMode, translateOr, type Usage } from "./provider";
 import { CURVE_JSON_SCHEMA } from "./schema";
 import { LONG_PIECE_WORDS, type Paragraph, segment, selectSection, wordsOf } from "./segment";
-import { clipSummary, type Curve, extractJson, validateCurve } from "./validate";
+import { clipSummary, type Curve, type CurvePoint, extractJson, validateCurve } from "./validate";
 
 export type ScopeKind = "note" | "section";
 
@@ -50,7 +50,24 @@ export interface ReviewSnapshot {
   usage: Usage;
   cost_usd: number;
   duration_ms: number;
+  /** each run's own scores and summary, when more than one run was asked for; `curve` is then their average */
+  run_details?: RunRecord[];
 }
+
+/** One of several runs averaged into a curve. */
+export interface RunRecord {
+  /** null when this run never produced a usable curve */
+  points: CurvePoint[] | null;
+  summary: string | null;
+  response_text: string;
+  attempts: number;
+  attempt_errors: string[];
+  /** the provider error that ended this run, when it failed outright */
+  error: string | null;
+}
+
+/** most runs one analysis may average */
+export const MAX_RUNS = 5;
 
 export class TooLongError extends Error {
   constructor(
@@ -100,6 +117,12 @@ export interface RunReviewArgs {
   cli?: CliRunner;
   /** skip the long-piece guard */
   force?: boolean;
+  /**
+   * Requests to average, 1–5 (default 1). The Anthropic API takes no temperature, so two runs of
+   * one note differ by a point here and there; averaging steadies the curve and the spread shows
+   * where the runs disagree. Anthropic runs go out together; other engines run one after another.
+   */
+  runs?: number;
   onStatus?: (message: string) => void;
   now?: () => Date;
 }
@@ -170,15 +193,128 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
   const system = systemPrompt(lang);
   const user = buildUserMessage(paragraphs, lang, words, scopeNote);
   const started = now();
+  const runs = Math.min(MAX_RUNS, Math.max(1, Math.floor(args.runs ?? 1)));
+  const ctx: RunContext = { args, system, user, paragraphs, lang, words, status, announce: runs === 1 };
 
+  const outcomes: RunOutcome[] = [];
+  const failures: unknown[] = [];
+  if (runs === 1) {
+    outcomes.push(await scoreOnce(ctx, "format"));
+  } else if (args.cfg.kind === "anthropic") {
+    status(translateOr("statusRuns", "Calling {provider} {runs} times at once ({n} paragraphs, {words} words)…", { provider: describeProvider(args.cfg), runs, n: paragraphs.length, words }));
+    const settled = await Promise.allSettled(Array.from({ length: runs }, () => scoreOnce(ctx, "format")));
+    for (const r of settled) {
+      if (r.status === "fulfilled") outcomes.push(r.value);
+      else failures.push(r.reason);
+    }
+  } else {
+    // a local model or the Claude Code command: one at a time; a runner that cannot enforce a schema is learned once
+    let mode: SchemaMode = "format";
+    for (let i = 1; i <= runs; i++) {
+      status(translateOr("statusRun", "Run {i} of {runs}: calling {provider}…", { i, runs, provider: describeProvider(args.cfg) }));
+      try {
+        const out = await scoreOnce(ctx, mode);
+        mode = out.schemaMode;
+        outcomes.push(out);
+      } catch (e) {
+        failures.push(e);
+      }
+    }
+  }
+  // every run failed at the provider: report the first error, as a single run would
+  if (outcomes.length === 0) throw failures[0];
+
+  const good = outcomes.filter((o) => o.curve !== null);
+  const combined = good.length > 1 ? combineCurves(good.map((o) => o.curve as Curve), paragraphs) : null;
+  // outcomes is not empty (checked above): with no usable curve, the last run's error is reported
+  const last = outcomes[outcomes.length - 1] as RunOutcome;
+  const pick = combined ? (good[combined.chosen] as RunOutcome) : (good[0] ?? last);
+  const curve = combined ? combined.curve : (pick.curve ?? null);
+  if (curve && runs > 1 && good.length < runs) curve.warnings.push(`${runs - good.length} of ${runs} runs gave no usable curve`);
+
+  const usage: Usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
+  let cost = 0;
+  for (const o of outcomes) {
+    usage.input_tokens += o.usage.input_tokens;
+    usage.output_tokens += o.usage.output_tokens;
+    usage.cache_read_input_tokens = (usage.cache_read_input_tokens ?? 0) + (o.usage.cache_read_input_tokens ?? 0);
+    usage.cache_creation_input_tokens = (usage.cache_creation_input_tokens ?? 0) + (o.usage.cache_creation_input_tokens ?? 0);
+    cost += o.cost;
+  }
+
+  status(t("statusDone"));
+  const snapshot: ReviewSnapshot = {
+    version: 2,
+    ts: started.toISOString(),
+    note: args.note,
+    scope: scopeInfo,
+    provider: args.cfg.kind,
+    schema_mode: pick.schemaMode,
+    num_ctx: pick.numCtx,
+    model: pick.model,
+    effort: args.cfg.kind === "anthropic" ? args.cfg.effort : null,
+    lang,
+    sections,
+    paragraphs,
+    words,
+    prompt: { system, user },
+    response_text: pick.responseText,
+    thinking: pick.thinking,
+    attempts: outcomes.reduce((n, o) => n + o.attempts, 0),
+    attempt_errors: outcomes.flatMap((o) => o.attemptErrors),
+    curve,
+    error: curve ? null : pick.lastError,
+    usage,
+    cost_usd: Math.round(cost * 1_000_000) / 1_000_000,
+    duration_ms: now().getTime() - started.getTime(),
+  };
+  if (runs > 1) {
+    snapshot.run_details = [
+      ...outcomes.map((o) => ({ points: o.curve?.points ?? null, summary: o.curve?.summary ?? null, response_text: o.responseText, attempts: o.attempts, attempt_errors: o.attemptErrors, error: null })),
+      ...failures.map((e) => ({ points: null, summary: null, response_text: "", attempts: 1, attempt_errors: [], error: e instanceof Error ? e.message : String(e) })),
+    ];
+  }
+  return snapshot;
+}
+
+interface RunContext {
+  args: RunReviewArgs;
+  system: string;
+  user: string;
+  paragraphs: Paragraph[];
+  lang: Lang;
+  words: number;
+  status: (message: string) => void;
+  /** show the "calling…" line for the first attempt (off when several runs share one status line) */
+  announce: boolean;
+}
+
+interface RunOutcome {
+  curve: Curve | null;
+  responseText: string;
+  thinking?: string;
+  attempts: number;
+  attemptErrors: string[];
+  lastError: string | null;
+  usage: Usage;
+  cost: number;
+  model: string;
+  schemaMode: SchemaMode;
+  numCtx?: number;
+}
+
+/** One run: request, validate, and on a format error retry once with the error fed back. Provider errors propagate. */
+async function scoreOnce(ctx: RunContext, schemaModeIn: SchemaMode): Promise<RunOutcome> {
+  const { args, system, user, paragraphs, lang, words, status } = ctx;
+  const cfg = args.cfg as Exclude<ProviderConfig, { kind: "instant" }>;
   const usage: Usage = { input_tokens: 0, output_tokens: 0, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 };
   let cost = 0;
   let attempts = 0;
   let responseText = "";
   let thinking: string | undefined;
-  let schemaMode: SchemaMode = "format";
+  let schemaMode: SchemaMode = schemaModeIn;
   let numCtx: number | undefined;
-  let model = args.cfg.model;
+  let model = cfg.model;
   let curve: Curve | null = null;
   let lastError: string | null = null;
   const attemptErrors: string[] = [];
@@ -191,10 +327,10 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
       // same input at temperature 0 reproduces the same mistake: tell the model what was wrong
       status(t("statusRetryFormat"));
       userForAttempt = user + retryFeedback(lang, lastError);
-    } else {
-      status(t("statusCalling", { provider: describeProvider(args.cfg), n: paragraphs.length, words }));
+    } else if (ctx.announce) {
+      status(t("statusCalling", { provider: describeProvider(cfg), n: paragraphs.length, words }));
     }
-    const res = await requestReport(args.cfg, args.http, { system, user: userForAttempt, schema: CURVE_JSON_SCHEMA, paragraphs: paragraphs.length, lang }, {
+    const res = await requestReport(cfg, args.http, { system, user: userForAttempt, schema: CURVE_JSON_SCHEMA, paragraphs: paragraphs.length, lang }, {
       onRetry: (err: ProviderError) => status(err.retryable ? t("statusRetryLater", { error: err.message }) : t("statusResent", { error: err.message })),
       schemaMode, // the second attempt goes straight to prompt mode when the first learned the runner cannot enforce a schema
       cli: args.cli,
@@ -227,33 +363,48 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
     lastError = v.error ?? "invalid";
     attemptErrors.push(lastError);
   }
+  return { curve, responseText, thinking, attempts, attemptErrors, lastError, usage, cost, model, schemaMode, numCtx };
+}
 
-  status(t("statusDone"));
-  return {
-    version: 2,
-    ts: started.toISOString(),
-    note: args.note,
-    scope: scopeInfo,
-    provider: args.cfg.kind,
-    schema_mode: schemaMode,
-    num_ctx: numCtx,
-    model,
-    effort: args.cfg.kind === "anthropic" ? args.cfg.effort : null,
-    lang,
-    sections,
-    paragraphs,
-    words,
-    prompt: { system, user },
-    response_text: responseText,
-    thinking,
-    attempts,
-    attempt_errors: attemptErrors,
-    curve,
-    error: curve ? null : lastError,
-    usage,
-    cost_usd: Math.round(cost * 1_000_000) / 1_000_000,
-    duration_ms: now().getTime() - started.getTime(),
-  };
+/**
+ * Average several curves of the same paragraphs. Each paragraph gets the mean of the runs that
+ * scored it (rounded to 0.01) and the lowest and highest score as `lo` / `hi`; a paragraph no run
+ * scored is missing. The summary comes from the run closest to the average (mean absolute
+ * difference, the first on a tie), so the paragraph it names fits the curve that is drawn.
+ */
+export function combineCurves(curves: Curve[], paragraphs: Paragraph[]): { curve: Curve; chosen: number } {
+  const scores = curves.map((c) => new Map(c.points.map((pt) => [pt.p, pt.tension])));
+  const points: CurvePoint[] = [];
+  const missing: number[] = [];
+  for (const { p } of paragraphs) {
+    const got = scores.map((m) => m.get(p)).filter((v): v is number => v !== undefined);
+    if (got.length === 0) {
+      missing.push(p);
+      continue;
+    }
+    const mean = got.reduce((a, b) => a + b, 0) / got.length;
+    points.push({ p, tension: Math.round(mean * 100) / 100, lo: Math.min(...got), hi: Math.max(...got) });
+  }
+  const mean = new Map(points.map((pt) => [pt.p, pt.tension]));
+  let chosen = 0;
+  let best = Number.POSITIVE_INFINITY;
+  scores.forEach((m, i) => {
+    let sum = 0;
+    let n = 0;
+    for (const [p, v] of m) {
+      const avg = mean.get(p);
+      if (avg === undefined) continue;
+      sum += Math.abs(v - avg);
+      n++;
+    }
+    const d = n ? sum / n : Number.POSITIVE_INFINITY;
+    if (d < best) {
+      best = d;
+      chosen = i;
+    }
+  });
+  const warnings = [...new Set(curves.flatMap((c) => c.warnings))];
+  return { curve: { points, summary: (curves[chosen] as Curve).summary, missing, warnings, runs: curves.length }, chosen };
 }
 
 /** A v1 snapshot (the full diagnosis report of plugin 0.1) still has a tension column and an overview; read those. */

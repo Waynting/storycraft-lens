@@ -32,6 +32,10 @@ export type LogEvent =
       attempts: number;
       valid: boolean;
       missing: number;
+      /** runs averaged into the curve (1 for a single request) */
+      runs: number;
+      /** mean over paragraphs of (highest − lowest score) across the runs; 0 for one run */
+      run_spread: number;
     })
   | (BaseEvent & { type: "review_failed"; scope: "note" | "section"; provider: string; model: string; error: string; duration_ms: number; raw_path: string | null })
   /** a click on the curve in the side panel */
@@ -163,5 +167,15 @@ export function reviewEvent(snapshot: ReviewSnapshot): LogEvent {
     attempts: snapshot.attempts,
     valid: snapshot.curve !== null,
     missing: snapshot.curve?.missing.length ?? 0,
+    runs: snapshot.curve?.runs ?? 1,
+    run_spread: runSpread(snapshot),
   };
+}
+
+/** Mean over the scored paragraphs of (highest − lowest score) across the averaged runs, rounded to 0.01. */
+export function runSpread(snapshot: ReviewSnapshot): number {
+  const pts = snapshot.curve?.points ?? [];
+  if (pts.length === 0) return 0;
+  const sum = pts.reduce((n, pt) => n + ((pt.hi ?? pt.tension) - (pt.lo ?? pt.tension)), 0);
+  return Math.round((sum / pts.length) * 100) / 100;
 }

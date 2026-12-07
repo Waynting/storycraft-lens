@@ -291,8 +291,9 @@ export class PluginSettingTab {
           });
           break;
         case "secret":
+          // Obsidian's secret control holds the name of a keychain secret, never the secret itself
           setting.addText((tx) => {
-            (tx.inputEl as HTMLInputElement).type = "password";
+            tx.inputEl.classList.add("setting-secret-name");
             tx.setValue(String(current ?? "")).onChange(commit);
           });
           break;

@@ -122,6 +122,42 @@ test("every control key is a settings property, and the engine sections hide for
     }
   }
   assert.deepEqual(headings(tab), ["Anthropic", t("sLogHeading")]);
-  const key = tab.containerEl.querySelector('input[type="password"]') as HTMLInputElement;
-  assert.ok(key, "the API key is a masked input");
+  assert.ok(tab.containerEl.querySelector("input.setting-secret-name"), "the API key is a keychain secret control");
+});
+
+function controlOf(tab: StorycraftSettingTab, key: string) {
+  for (const item of tab.getSettingDefinitions()) {
+    for (const d of "items" in item ? (item.items ?? []) : [item]) {
+      if ("control" in d && d.control?.key === key) return d.control;
+    }
+  }
+  return undefined;
+}
+
+test("Anthropic section: the key is a keychain secret control, and runs is a 1 / 3 / 5 menu", async () => {
+  const { tab, plugin, stub } = await tabFor({ provider: "anthropic", dataVersion: 2 });
+  assert.equal(controlOf(tab, "apiKeySecret")?.type, "secret");
+  assert.equal(controlOf(tab, "apiKey"), undefined, "no control stores the key itself");
+  const runs = controlOf(tab, "runs");
+  assert.ok(runs && runs.type === "dropdown");
+  assert.deepEqual(Object.keys(runs.options), ["1", "3", "5"]);
+  assert.equal(tab.getControlValue("runs"), "1");
+
+  await tab.setControlValue("runs", "3");
+  assert.equal(plugin.settings.runs, 3);
+  await tab.setControlValue("runs", "99");
+  assert.equal(plugin.settings.runs, 5, "clamped");
+  await tab.setControlValue("apiKeySecret", " anthropic-key ");
+  assert.equal(plugin.settings.apiKeySecret, "anthropic-key");
+  const saved = stub.saved.at(-1) as Record<string, unknown>;
+  assert.equal(saved.apiKeySecret, "anthropic-key");
+  assert.ok(!("apiKey" in saved));
+});
+
+test("the fallback setting starts off and says the note stays with Anthropic", async () => {
+  const { tab, plugin } = await tabFor({ provider: "anthropic" });
+  assert.equal(plugin.settings.serverSideFallback, false);
+  assert.match(t("sFallbackDesc"), /Anthropic API only/);
+  assert.match(t("sFallbackDesc"), /Ollama and Instant never send anything to Anthropic/);
+  assert.equal(controlOf(tab, "serverSideFallback")?.type, "toggle");
 });

@@ -78,7 +78,14 @@ export class FakeWorkspace {
   setActiveLeaf(leaf: WorkspaceLeaf): void {
     this.activeLeaf = leaf;
   }
-  onLayoutReady(_cb: () => void): void {}
+  /** callbacks given to onLayoutReady; a test runs them with runLayoutReady() */
+  layoutCallbacks: (() => void)[] = [];
+  onLayoutReady(cb: () => void): void {
+    this.layoutCallbacks.push(cb);
+  }
+  runLayoutReady(): void {
+    for (const cb of this.layoutCallbacks.splice(0)) cb();
+  }
   on(name: string): { name: string } {
     return { name };
   }
@@ -93,13 +100,32 @@ export class FakeVault {
   }
 }
 
+/** Obsidian's keychain (app.secretStorage, 1.11.4+): named secrets on this device. */
+export class FakeSecretStorage {
+  secrets = new Map<string, string>();
+  /** make setSecret throw, as when no secure storage is available */
+  failSet = false;
+  getSecret(id: string): string | null {
+    return this.secrets.get(id) ?? null;
+  }
+  setSecret(id: string, secret: string): void {
+    if (this.failSet) throw new Error("Secure storage is not available.");
+    if (!/^[a-z0-9-]+$/.test(id)) throw new Error("invalid secret id");
+    this.secrets.set(id, secret);
+  }
+  listSecrets(): string[] {
+    return [...this.secrets.keys()];
+  }
+}
+
 export interface FakeApp {
   workspace: FakeWorkspace;
   vault: FakeVault;
+  secretStorage: FakeSecretStorage;
 }
 
 export function fakeApp(): FakeApp {
-  return { workspace: new FakeWorkspace(), vault: new FakeVault() };
+  return { workspace: new FakeWorkspace(), vault: new FakeVault(), secretStorage: new FakeSecretStorage() };
 }
 
 /** a plugin on a fresh fake app; `data` is what loadData() returns (null: first run) */

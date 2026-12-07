@@ -42,11 +42,13 @@ test("empty state: a fresh install shows Instant and the line pointing to the ot
   assert.equal(view.shownNote(), "story.md");
 });
 
-test("empty state: the engine line names the engine in use", async () => {
-  const { view, plugin } = await viewFor({ provider: "ollama" });
-  view.setEmpty();
-  const hints = qa(view, ".sc-hint").map((e) => e.textContent);
-  assert.deepEqual(hints, [t("engineHintCli", { engine: describeProvider(plugin.providerConfig()) })]);
+test("empty state: a model engine gets only its name, not the pointer to a model-read curve", async () => {
+  for (const kind of ["ollama", "claude_cli", "anthropic"] as const) {
+    const { view, plugin } = await viewFor({ provider: kind });
+    view.setEmpty();
+    const hints = qa(view, ".sc-hint").map((e) => e.textContent);
+    assert.deepEqual(hints, [t("engineIs", { engine: describeProvider(plugin.providerConfig()) })], kind);
+  }
 });
 
 test("engine <select> lists the four engines and reflects activeProvider()", async () => {
@@ -73,7 +75,7 @@ test("engine <select>: picking an engine calls setProvider and re-renders the em
   assert.equal(plugin.settings.provider, "ollama");
   // re-rendered with the Ollama engine line
   const hint = q(view, ".sc-hint")?.textContent ?? "";
-  assert.equal(hint, t("engineHintCli", { engine: describeProvider(plugin.providerConfig()) }));
+  assert.equal(hint, t("engineIs", { engine: describeProvider(plugin.providerConfig()) }));
 });
 
 test("loading state disables the engine menu and the button", async () => {

@@ -7,13 +7,24 @@ import { claudeCliEngine } from "./build-flags";
 import type { CliRunner } from "./provider";
 import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_INSTANT_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type ProviderConfig, ProviderError, type ProviderKind } from "./provider";
 import { NoParagraphsError, type ReviewSnapshot, type ScopeKind, TooLongError, runReview } from "./review";
-import { DEFAULT_SETTINGS, StorycraftSettingTab, type StorycraftSettings } from "./settings";
+import { clampRuns, DATA_VERSION, DEFAULT_SETTINGS, StorycraftSettingTab, type StorycraftSettings } from "./settings";
 import { INSTANT_MODEL } from "./instant";
 import { VaultLogSink } from "./vault-sink";
 import { StorycraftView, VIEW_TYPE } from "./view";
 
 /** one HTTP request may take this long; a cold local model load is slow, a hung server must not lock the button forever */
 export const REQUEST_TIMEOUT_MS = 5 * 60 * 1000;
+
+/** keychain name for an API key moved out of data.json by the data-version-2 migration */
+export const LEGACY_SECRET_ID = "storycraft-lens-anthropic";
+
+/** Obsidian's rule for a secret name: lowercase letters, digits and dashes. An Anthropic key ("sk-ant-api03-…", mixed case) never matches. */
+export function isSecretName(value: string): boolean {
+  return /^[a-z0-9-]+$/.test(value) && !value.startsWith("sk-");
+}
+
+/** Data saved by 0.3.0 or older, which may still hold `apiKey`: the key itself (0.2.x) or a secret's name (0.3.0). */
+type SavedData = Partial<StorycraftSettings> & { apiKey?: unknown };
 
 export default class StorycraftLensPlugin extends Plugin {
   settings: StorycraftSettings = { ...DEFAULT_SETTINGS };
@@ -27,6 +38,8 @@ export default class StorycraftLensPlugin extends Plugin {
   private syncSeq = 0;
   /** false while the saved data has no engine: the default is then not written back, so it can still change */
   private providerChosen = false;
+  /** an old plain-text API key that could not be moved to the keychain: still used, and kept in data.json so it is not lost */
+  private unmovedKey = "";
 
   async onload(): Promise<void> {
     this.refreshUiLang();
@@ -44,7 +57,7 @@ export default class StorycraftLensPlugin extends Plugin {
     const { workspace } = this.app;
     workspace.onLayoutReady(() => {
       this.lastMarkdown = workspace.getActiveViewOfType(MarkdownView);
-      void this.syncView();
+      void this.addPanelOnce().then(() => this.syncView());
     });
     this.registerEvent(
       workspace.on("active-leaf-change", (leaf) => {
@@ -67,16 +80,79 @@ export default class StorycraftLensPlugin extends Plugin {
   }
 
   async loadSettings(): Promise<void> {
-    const saved = (await this.loadData()) as Partial<StorycraftSettings> | null;
-    this.providerChosen = saved !== null && typeof saved === "object" && "provider" in saved;
-    this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    const loaded = (await this.loadData()) as SavedData | null;
+    const saved: SavedData = loaded !== null && typeof loaded === "object" ? { ...loaded } : {};
+    this.providerChosen = "provider" in saved;
+    const legacyKey = typeof saved.apiKey === "string" ? saved.apiKey.trim() : "";
+    delete saved.apiKey;
+    const old = loaded !== null && (saved.dataVersion ?? 1) < DATA_VERSION;
+    // rewrite only when there is something to move: a plain-text key, or the old fallback default
+    const rewrite = old && (legacyKey !== "" || "serverSideFallback" in saved);
+    // up to 0.3.0 the server-side fallback was on by default with no explanation: start everyone from the new default (off)
+    if (old) delete saved.serverSideFallback;
+    this.settings = { ...DEFAULT_SETTINGS, ...saved, dataVersion: DATA_VERSION };
+    this.settings.runs = clampRuns(this.settings.runs);
+    if (legacyKey) this.adoptLegacyKey(legacyKey);
     // a saved choice of an engine this build does not contain (see build-flags.ts) falls back to Instant
     if (this.settings.provider === "claude_cli" && !claudeCliEngine()) this.settings.provider = "instant";
+    // rewrite old data at once, so a plain-text key leaves data.json now and not at the next settings change
+    if (rewrite) await this.saveSettings();
   }
   async saveSettings(): Promise<void> {
-    const data: Partial<StorycraftSettings> = { ...this.settings };
+    const data: SavedData = { ...this.settings };
     if (!this.providerChosen) delete data.provider;
+    if (this.unmovedKey && !this.settings.apiKeySecret) data.apiKey = this.unmovedKey;
     await this.saveData(data);
+  }
+
+  /**
+   * Turn an `apiKey` from older data into a keychain reference. 0.3.0 already stored a secret's
+   * name there; 0.2.x stored the key itself, which moves into Obsidian's keychain under
+   * LEGACY_SECRET_ID (or LEGACY_SECRET_ID-2… when that name holds another value).
+   */
+  private adoptLegacyKey(value: string): void {
+    if (this.settings.apiKeySecret) return;
+    if (isSecretName(value)) {
+      this.settings.apiKeySecret = value;
+      return;
+    }
+    try {
+      const store = this.app.secretStorage;
+      let id = LEGACY_SECRET_ID;
+      for (let n = 2; n < 100; n++) {
+        const existing = store.getSecret(id);
+        if (existing === null || existing === value) break;
+        id = `${LEGACY_SECRET_ID}-${n}`;
+      }
+      store.setSecret(id, value);
+      this.settings.apiKeySecret = id;
+    } catch (e) {
+      console.error("Storycraft Lens: could not move the API key into Obsidian's keychain", e);
+      this.unmovedKey = value;
+    }
+  }
+
+  /** The Anthropic API key: the secret named in the settings, read from Obsidian's keychain on this device. */
+  anthropicKey(): string {
+    const id = this.settings.apiKeySecret;
+    const fromKeychain = id ? (this.app.secretStorage.getSecret(id) ?? "").trim() : "";
+    return fromKeychain || this.unmovedKey;
+  }
+
+  /**
+   * A new install puts its panel in the right sidebar once, without taking focus from the editor.
+   * Afterwards Obsidian's saved layout decides, so a panel the user closed stays closed.
+   */
+  private async addPanelOnce(): Promise<void> {
+    if (this.settings.panelAdded) return;
+    this.settings.panelAdded = true;
+    await this.saveSettings();
+    const { workspace } = this.app;
+    if (workspace.getLeavesOfType(VIEW_TYPE).length > 0) return;
+    const leaf = workspace.getRightLeaf(false);
+    if (!leaf) return;
+    await leaf.setViewState({ type: VIEW_TYPE, active: false });
+    await workspace.revealLeaf(leaf);
   }
 
   /** Re-read Obsidian's interface language; cheap, so the panel and the settings tab call it on every render. */
@@ -99,12 +175,12 @@ export default class StorycraftLensPlugin extends Plugin {
 
 
   /**
-   * The runner for the Claude Code engine. Only a build with STORYCRAFT_CLAUDE_CLI=1 bundles
-   * node-cli.ts (child_process, fs): esbuild folds the condition, so the published build has
-   * neither the module nor those imports, and the engine reports itself unavailable.
+   * The runner for the Claude Code engine. esbuild folds the condition: the normal build bundles
+   * node-cli.ts (child_process, fs); a lite build (STORYCRAFT_CLAUDE_CLI=0) has neither the module
+   * nor those imports, and the engine reports itself unavailable.
    */
   private async cliRunner(): Promise<CliRunner | undefined> {
-    if (process.env.STORYCRAFT_CLAUDE_CLI === "1") return (await import("./node-cli")).nodeCli;
+    if (process.env.STORYCRAFT_CLAUDE_CLI !== "0") return (await import("./node-cli")).nodeCli;
     return undefined;
   }
 
@@ -232,7 +308,9 @@ export default class StorycraftLensPlugin extends Plugin {
     }
     const cfg = this.providerConfig();
     if (cfg.kind === "anthropic" && !cfg.apiKey) {
-      new Notice(t("needApiKey"));
+      // a secret picked on another computer is not in this one's keychain
+      const id = this.settings.apiKeySecret;
+      new Notice(id ? t("secretMissing", { id }) : t("needApiKey"));
       return;
     }
     if (this.running) {
@@ -259,6 +337,8 @@ export default class StorycraftLensPlugin extends Plugin {
           cfg,
           http: obsidianHttp(cfg),
           cli: await this.cliRunner(),
+          // only the API is noisy enough to be worth several runs; Ollama runs at temperature 0
+          runs: cfg.kind === "anthropic" ? this.settings.runs : 1,
           onStatus: (m) => this.findView()?.setStatus(m),
         });
         this.snapshots.set(note, snapshot);
@@ -335,7 +415,7 @@ export default class StorycraftLensPlugin extends Plugin {
       case "instant":
         return DEFAULT_INSTANT_CONFIG;
       default:
-        return { ...DEFAULT_ANTHROPIC_CONFIG, apiKey: s.apiKey, model: s.model, effort: s.effort, maxTokens: s.maxTokens, serverSideFallback: s.serverSideFallback };
+        return { ...DEFAULT_ANTHROPIC_CONFIG, apiKey: this.anthropicKey(), model: s.model, effort: s.effort, maxTokens: s.maxTokens, serverSideFallback: s.serverSideFallback };
     }
   }
 

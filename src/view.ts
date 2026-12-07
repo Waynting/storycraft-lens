@@ -144,7 +144,13 @@ export class StorycraftView extends ItemView {
     switch (this.state.kind) {
       case "empty":
         root.createDiv({ cls: "sc-status", text: t("empty") });
-        root.createDiv({ cls: "sc-hint", text: t(claudeCliEngine() ? "engineHintCli" : "engineHint", { engine: describeProvider(this.plugin.providerConfig()) }) });
+        {
+          const cfg = this.plugin.providerConfig();
+          const engine = describeProvider(cfg);
+          // the pointer to a model-read curve only makes sense while the engine is Instant
+          const hint = cfg.kind !== "instant" ? t("engineIs", { engine }) : t(claudeCliEngine() ? "engineHintCli" : "engineHint", { engine });
+          root.createDiv({ cls: "sc-hint", text: hint });
+        }
         return;
       case "loading": {
         const box = root.createDiv({ cls: "sc-status" });
@@ -183,12 +189,13 @@ export class StorycraftView extends ItemView {
     if (!isSupportedLanguage(snapshot.paragraphs.map((p) => p.text).join("\n"))) root.createDiv({ cls: "sc-hint", text: t("unsupportedLang") });
 
     const chart = root.createDiv({ cls: "sc-curve" });
-    this.drawCurve(chart, snapshot, curve.points);
+    this.drawCurve(chart, snapshot, curve.points, (curve.runs ?? 1) > 1);
 
     const when = new Date(snapshot.ts).toLocaleString(undefined, { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" });
     const scope = snapshot.scope.kind === "section" ? `${snapshot.scope.heading ?? "—"} · ` : "";
     const missing = curve.missing.length ? t("metaMissing", { list: curve.missing.join(", ¶") }) : "";
-    root.createDiv({ cls: "sc-meta", text: `${scope}${t("metaParagraphs", { n: curve.points.length })}${missing} · ${when}` });
+    const runs = (curve.runs ?? 1) > 1 ? t("metaRuns", { n: curve.runs ?? 1 }) : "";
+    root.createDiv({ cls: "sc-meta", text: `${scope}${t("metaParagraphs", { n: curve.points.length })}${runs}${missing} · ${when}` });
   }
 
   /** Redraw the curve at the new panel width; the ResizeObserver calls this. */
@@ -199,10 +206,11 @@ export class StorycraftView extends ItemView {
     const w = Math.floor(wrap.clientWidth);
     if (!w || w === this.drawnWidth) return;
     const curve = this.state.snapshot.curve;
-    if (curve) this.drawCurve(wrap, this.state.snapshot, curve.points);
+    if (curve) this.drawCurve(wrap, this.state.snapshot, curve.points, (curve.runs ?? 1) > 1);
   }
 
-  private drawCurve(wrap: HTMLElement, snapshot: ReviewSnapshot, points: CurvePoint[]): void {
+  /** `averaged`: the points are the mean of several runs; the band between each paragraph's lowest and highest score replaces the area fill */
+  private drawCurve(wrap: HTMLElement, snapshot: ReviewSnapshot, points: CurvePoint[], averaged = false): void {
     wrap.empty();
     const W = Math.max(160, Math.floor(wrap.clientWidth || this.contentEl.clientWidth || 300));
     this.drawnWidth = W;
@@ -234,7 +242,8 @@ export class StorycraftView extends ItemView {
     for (const pt of pts) {
       const hit = mk("rect", { class: "sc-hit", x: 0, y: f(pt.y - ROW / 2), width: W, height: ROW });
       const title = mk("title");
-      title.textContent = t("tooltip", { p: pt.a.p, t: pt.a.tension });
+      const spread = averaged && pt.a.lo !== undefined && pt.a.hi !== undefined;
+      title.textContent = spread ? t("tooltipRuns", { p: pt.a.p, t: score(pt.a.tension), lo: pt.a.lo ?? "", hi: pt.a.hi ?? "" }) : t("tooltip", { p: pt.a.p, t: score(pt.a.tension) });
       hit.appendChild(title);
       const dot = mk("circle", { class: "sc-dot", cx: f(pt.x), cy: f(pt.y), r: 3 });
       hit.addEventListener("mouseenter", () => dot.classList.add("is-hover"));
@@ -271,7 +280,16 @@ export class StorycraftView extends ItemView {
       const b = run[run.length - 1];
       if (!a || !b || run.length < 2) continue;
       const line = smoothPath(run, xMin, xMax);
-      svg.appendChild(mk("path", { class: "sc-area", d: `${line} L ${f(xMin)} ${f(b.y)} L ${f(xMin)} ${f(a.y)} Z` }));
+      if (averaged) {
+        // where the runs disagree: right edge at each paragraph's highest score, back up along the lowest
+        const hi = run.map((pt) => ({ ...pt, x: x(pt.a.hi ?? pt.a.tension) }));
+        const lo = run.map((pt) => ({ ...pt, x: x(pt.a.lo ?? pt.a.tension) })).reverse();
+        if (run.some((pt) => (pt.a.hi ?? pt.a.tension) > (pt.a.lo ?? pt.a.tension))) {
+          svg.appendChild(mk("path", { class: "sc-band", d: `${smoothPath(hi, xMin, xMax)} ${smoothPath(lo, xMin, xMax).replace(/^M/, "L")} Z` }));
+        }
+      } else {
+        svg.appendChild(mk("path", { class: "sc-area", d: `${line} L ${f(xMin)} ${f(b.y)} L ${f(xMin)} ${f(a.y)} Z` }));
+      }
       svg.appendChild(mk("path", { class: "sc-line", d: line }));
     }
     svg.appendChild(dots);
@@ -292,6 +310,11 @@ function mk<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
 
 function f(n: number): string {
   return n.toFixed(1);
+}
+
+/** a score for a tooltip: whole numbers as they are, an average to one decimal */
+function score(n: number): string {
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
 }
 
 function clamp(n: number, lo: number, hi: number): number {

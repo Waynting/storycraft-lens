@@ -107,7 +107,7 @@ footer .mail{color:var(--text);font-weight:500}
 <header class="top">
   <div class="brand">
     <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-    Storycraft Lens <span class="tag">Obsidian · v0.3.0</span>
+    Storycraft Lens <span class="tag">Obsidian · v0.4.0</span>
   </div>
   <div class="lang" role="group" aria-label="語言 / Language"><button type="button" data-lang="zh" aria-pressed="true">中文</button><button type="button" data-lang="en" aria-pressed="false">English</button></div>
 </header>
@@ -177,11 +177,12 @@ footer .mail{color:var(--text);font-weight:500}
 
 <section class="engines">
   <p class="kicker"><span class="zh">引擎</span><span class="en">Engines</span></p>
-  <h2 class="zh">三選一，隨時切。</h2>
-  <h2 class="en">Three engines, switch any time.</h2>
+  <h2 class="zh">四選一，隨時切。</h2>
+  <h2 class="en">Four engines, switch any time.</h2>
   <table class="zh">
     <thead><tr><th>引擎</th><th>要準備什麼</th><th>一次多久</th><th>文章去哪</th></tr></thead>
     <tbody>
+      <tr><td>你的 Claude Code</td><td>電腦上已安裝並登入 Claude Code；算在你的 Claude 方案</td><td>Haiku 約 10–15 秒</td><td>Anthropic，走你自己的登入</td></tr>
       <tr><td>Ollama</td><td><code>ollama pull qwen3.5:9b</code>（約 7.6 GB；24 GB RAM 的 Mac 可跑）</td><td>20–30 秒</td><td>只到本機（或你指定的 Ollama 位址）</td></tr>
       <tr><td>Anthropic API</td><td>自己的 API key，預設 Haiku 5.5；按 token 計費，每篇不到一美分</td><td>幾秒</td><td>Anthropic Messages API</td></tr>
       <tr><td>即時<br><small>預設</small></td><td>什麼都不用。只靠中英文文字線索粗估，簡評會註明是粗稿</td><td>毫秒</td><td>不離開本機</td></tr>
@@ -190,13 +191,14 @@ footer .mail{color:var(--text);font-weight:500}
   <table class="en">
     <thead><tr><th>Engine</th><th>What you need</th><th>Per note</th><th>Where the text goes</th></tr></thead>
     <tbody>
+      <tr><td>Your Claude Code</td><td>Claude Code installed and signed in on your computer; counts against your Claude plan</td><td>About 10–15 s with Haiku</td><td>Anthropic, under your own login</td></tr>
       <tr><td>Ollama</td><td><code>ollama pull qwen3.5:9b</code> (about 7.6 GB; runs on a 24 GB Mac)</td><td>20–30 s</td><td>Your computer only (or the Ollama URL you set)</td></tr>
       <tr><td>Anthropic API</td><td>Your own API key, Haiku 5.5 by default; billed per token, under a cent per note</td><td>A few seconds</td><td>Anthropic Messages API</td></tr>
       <tr><td>Instant<br><small>default</small></td><td>Nothing. A rough curve from text cues; the summary says it is a draft</td><td>Milliseconds</td><td>Never leaves your computer</td></tr>
     </tbody>
   </table>
-  <p class="note zh">另有「你的 Claude Code」引擎（用電腦上已登入的 Claude Code，算在你的方案），只在自己從原始碼 build 的版本裡，做法見 GitHub 的 README。</p>
-  <p class="note en">A fourth engine, "Your Claude Code" (the signed-in Claude Code on your computer, on your own plan), exists only in a build you make from source; the GitHub README explains how.</p>
+  <p class="note zh">Anthropic API 可以設定每條曲線跑幾次：API 不能固定 temperature，同一篇跑兩次會有幾段差 1 分；跑 3 或 5 次就取平均，並用淡色帶標出不一致的地方。</p>
+  <p class="note en">The Anthropic API engine can average several runs per curve: the API takes no temperature setting, so two runs of one note differ by a point on a few paragraphs. With 3 or 5 runs the curve is their average, and a light band marks where they disagree.</p>
 </section>
 
 <section class="data">
@@ -207,13 +209,13 @@ footer .mail{color:var(--text);font-weight:500}
     <li>送出的是段落正文、小節標題、圖說和指令。<span>frontmatter 先去掉；檔名與路徑不送；排除資料夾裡的筆記從不送出。</span></li>
     <li>沒有遙測、沒有分析統計。<span>除了那一次分析請求，外掛不做任何網路連線。</span></li>
     <li>快照與事件 log 寫在 vault 的 <code>.storycraft/</code>。<span>資料夾名稱可改；它會跟著你的 vault 同步，刪掉資料夾就沒了。</span></li>
-    <li>Anthropic API key 以明文存在外掛的 <code>data.json</code>。<span>不要把它放進 git 或公開同步。</span></li>
+    <li>Anthropic API key 存在 Obsidian 的 Keychain。<span>由系統鑰匙圈加密、不放在 vault 裡，vault 同步和 git 都不會帶走它；外掛的 <code>data.json</code> 只記名稱。</span></li>
   </ul>
   <ul class="en">
     <li>What is sent: paragraph text, section headings, captions and the prompt. <span>Frontmatter is removed first; the file name and path are not sent; notes in excluded folders are never sent.</span></li>
     <li>No telemetry, no analytics. <span>Apart from that one analysis request, the plugin makes no network connection.</span></li>
     <li>Snapshots and an event log live in <code>.storycraft/</code> inside the vault. <span>The folder is configurable, travels with your vault sync, and is gone when you delete it.</span></li>
-    <li>An Anthropic API key is stored unencrypted in the plugin's <code>data.json</code>. <span>Keep it out of git and public sync.</span></li>
+    <li>An Anthropic API key lives in Obsidian's keychain. <span>Encrypted by the system keychain and kept outside the vault, so vault sync and git never carry it; the plugin's <code>data.json</code> holds only its name.</span></li>
   </ul>
 </section>
 

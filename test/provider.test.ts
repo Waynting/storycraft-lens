@@ -23,7 +23,8 @@ import {
 
 const args = { system: "SYS", user: "USER", schema: { type: "object", properties: {}, required: [], additionalProperties: false } };
 const ollama = { ...DEFAULT_OLLAMA_CONFIG, model: "qwen3.5:9b" };
-const anthropic = { ...DEFAULT_ANTHROPIC_CONFIG, model: "claude-sonnet-5-5", effort: "high" as const, apiKey: "k" };
+// the fallback is opted into here so the tests below can check where it is and is not sent
+const anthropic = { ...DEFAULT_ANTHROPIC_CONFIG, model: "claude-sonnet-5-5", effort: "high" as const, apiKey: "k", serverSideFallback: true };
 
 function fakeHttp(responses: { status: number; body: unknown; headers?: Record<string, string> }[]): { http: HttpFn; calls: HttpRequest[] } {
   const calls: HttpRequest[] = [];
@@ -119,6 +120,13 @@ test("anthropic request: 2026-10-21 version, structured output, no temperature, 
   assert.ok((body["max_tokens"] as number) > 4000, "thinking reserve on top of the reply");
   // the system prompt is below the minimum cacheable length, so it carries no cache_control marker
   assert.deepEqual(body["system"], [{ type: "text", text: "SYS" }]);
+});
+
+test("anthropic request: the default config sends no server-side fallback", () => {
+  assert.equal(DEFAULT_ANTHROPIC_CONFIG.serverSideFallback, false);
+  const req = buildRequest({ ...DEFAULT_ANTHROPIC_CONFIG, model: "claude-sonnet-5-5", apiKey: "k" }, args);
+  assert.equal(req.headers["anthropic-beta"], undefined);
+  assert.equal((JSON.parse(req.body) as Record<string, unknown>)["fallbacks"], undefined);
 });
 
 test("anthropic request: fallback only where the model accepts it, effort only for known models", () => {

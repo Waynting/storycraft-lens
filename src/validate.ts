@@ -10,7 +10,11 @@ import type { Paragraph } from "./segment";
 
 export interface CurvePoint {
   p: number;
+  /** 1–5; the mean, with decimals, when several runs were averaged */
   tension: number;
+  /** lowest and highest score of the averaged runs (absent for a single run) */
+  lo?: number;
+  hi?: number;
 }
 export interface Curve {
   /** one per scored paragraph, in paragraph order */
@@ -19,6 +23,8 @@ export interface Curve {
   /** paragraph numbers the model skipped */
   missing: number[];
   warnings: string[];
+  /** number of runs averaged into this curve; absent (one run) for a single request */
+  runs?: number;
 }
 export interface Validation {
   ok: boolean;
