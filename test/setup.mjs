@@ -6,6 +6,10 @@
  */
 import { registerHooks } from "node:module";
 
+// The suite exercises the full local build, Claude Code engine included (src/build-flags.ts reads
+// this at call time, so a test can clear it to check the published build).
+process.env.STORYCRAFT_CLAUDE_CLI ??= "1";
+
 if (typeof registerHooks !== "function") {
   throw new Error(`test/setup.mjs needs module.registerHooks (Node 22.15+ or 23.5+); this is Node ${process.versions.node}`);
 }

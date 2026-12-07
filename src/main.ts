@@ -3,7 +3,8 @@ import { detectUiLang, setUiLang, t } from "./i18n";
 import { isSupportedLanguage } from "./lang";
 import { locateParagraph } from "./locate";
 import { type LogEventBody, reviewEvent } from "./log";
-import { nodeCli } from "./node-cli";
+import { claudeCliEngine } from "./build-flags";
+import type { CliRunner } from "./provider";
 import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_INSTANT_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type ProviderConfig, ProviderError, type ProviderKind } from "./provider";
 import { NoParagraphsError, type ReviewSnapshot, type ScopeKind, TooLongError, runReview } from "./review";
 import { DEFAULT_SETTINGS, StorycraftSettingTab, type StorycraftSettings } from "./settings";
@@ -69,6 +70,8 @@ export default class StorycraftLensPlugin extends Plugin {
     const saved = (await this.loadData()) as Partial<StorycraftSettings> | null;
     this.providerChosen = saved !== null && typeof saved === "object" && "provider" in saved;
     this.settings = { ...DEFAULT_SETTINGS, ...saved };
+    // a saved choice of an engine this build does not contain (see build-flags.ts) falls back to Instant
+    if (this.settings.provider === "claude_cli" && !claudeCliEngine()) this.settings.provider = "instant";
   }
   async saveSettings(): Promise<void> {
     const data: Partial<StorycraftSettings> = { ...this.settings };
@@ -88,11 +91,22 @@ export default class StorycraftLensPlugin extends Plugin {
   }
   /** An engine picked by the user (panel menu or settings): saved from now on. */
   async setProvider(kind: ProviderKind): Promise<void> {
+    if (kind === "claude_cli" && !claudeCliEngine()) kind = "instant";
     this.settings.provider = kind;
     this.providerChosen = true;
     await this.saveSettings();
   }
 
+
+  /**
+   * The runner for the Claude Code engine. Only a build with STORYCRAFT_CLAUDE_CLI=1 bundles
+   * node-cli.ts (child_process, fs): esbuild folds the condition, so the published build has
+   * neither the module nor those imports, and the engine reports itself unavailable.
+   */
+  private async cliRunner(): Promise<CliRunner | undefined> {
+    if (process.env.STORYCRAFT_CLAUDE_CLI === "1") return (await import("./node-cli")).nodeCli;
+    return undefined;
+  }
 
   // ------------------------------------------------------------------ which note
 
@@ -244,7 +258,7 @@ export default class StorycraftLensPlugin extends Plugin {
           cursorLine,
           cfg,
           http: obsidianHttp(cfg),
-          cli: nodeCli,
+          cli: await this.cliRunner(),
           onStatus: (m) => this.findView()?.setStatus(m),
         });
         this.snapshots.set(note, snapshot);

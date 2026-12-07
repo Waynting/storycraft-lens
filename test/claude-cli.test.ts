@@ -122,7 +122,7 @@ test("Claude Code engine errors: command missing, not signed in, process failure
   await assert.rejects(requestReport(cfg, noHttp, args, { cli: notLoggedIn }), (e: unknown) => e instanceof ProviderError && /signed in|登入/.test(e.message));
   const crashed: CliRunner = async () => ({ code: 2, stdout: "", stderr: "error: unknown option '--json-schema'" });
   await assert.rejects(requestReport(cfg, noHttp, args, { cli: crashed }), (e: unknown) => e instanceof ProviderError && /unknown option/.test(e.message));
-  await assert.rejects(requestReport(cfg, noHttp, args, {}), (e: unknown) => e instanceof ProviderError && /desktop|桌面/.test(e.message));
+  await assert.rejects(requestReport(cfg, noHttp, args, {}), (e: unknown) => e instanceof ProviderError && /STORYCRAFT_CLAUDE_CLI/.test(e.message));
 });
 
 test("resolveClaudeBin: explicit paths pass through; a bare name is found on PATH or in the usual places", () => {

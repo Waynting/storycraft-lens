@@ -1,12 +1,14 @@
 {
   "name": "storycraft-lens",
-  "version": "0.2.3",
+  "version": "0.3.0",
   "description": "Obsidian plugin: the tension curve of a note, one point per paragraph, click to jump; Chinese and English",
   "main": "main.js",
   "private": true,
   "scripts": {
     "dev": "node esbuild.config.mjs",
+    "dev:cli": "STORYCRAFT_CLAUDE_CLI=1 node esbuild.config.mjs",
     "build": "tsc --noEmit && node esbuild.config.mjs production",
+    "build:cli": "tsc --noEmit && STORYCRAFT_CLAUDE_CLI=1 node esbuild.config.mjs production",
     "typecheck": "tsc --noEmit",
     "test": "node --import tsx --import ./test/setup.mjs --test test/*.test.ts",
     "day0": "tsx scripts/day0.ts"

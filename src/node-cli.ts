@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "f
 import { homedir, tmpdir } from "os";
 import { join, posix, win32 } from "path";
 import type { CliResult, CliRunner } from "./claude-cli";
+import { clearTimer, setTimer } from "./timers";
 
 type Exists = (p: string) => boolean;
 type ListDir = (p: string) => string[];
@@ -245,7 +246,7 @@ export const nodeCli: CliRunner = (bin, argv, stdin, timeoutMs) =>
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let settled = false;
-    const timer = setTimeout(() => {
+    const timer = setTimer(() => {
       if (settled) return;
       settled = true;
       child.kill("SIGTERM");
@@ -257,7 +258,7 @@ export const nodeCli: CliRunner = (bin, argv, stdin, timeoutMs) =>
     child.on("error", (e: NodeJS.ErrnoException) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearTimer(timer);
       cleanup();
       // ENOENT for a file that exists: its interpreter is missing (an npm script without `node` on PATH)
       if (e.code === "ENOENT" && pathLib(process.platform).isAbsolute(plan.command) && existsSync(plan.command)) {
@@ -273,7 +274,7 @@ export const nodeCli: CliRunner = (bin, argv, stdin, timeoutMs) =>
     child.on("close", (code) => {
       if (settled) return;
       settled = true;
-      clearTimeout(timer);
+      clearTimer(timer);
       cleanup();
       resolve({ code, stdout: Buffer.concat(out).toString("utf8"), stderr: Buffer.concat(err).toString("utf8") });
     });

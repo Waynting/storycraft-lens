@@ -23,6 +23,8 @@ const context = await esbuild.context({
     "@lezer/lr",
     ...builtins,
   ],
+  // build-time switch for the Claude Code engine (src/build-flags.ts): "" in the published build
+  define: { "process.env.STORYCRAFT_CLAUDE_CLI": JSON.stringify(process.env.STORYCRAFT_CLAUDE_CLI === "1" ? "1" : "") },
   format: "cjs",
   target: "es2022",
   logLevel: "info",

@@ -5,6 +5,7 @@
  *
  * The App (workspace, vault) is not modelled here: tests pass a fake one, see test/helpers/app.ts.
  */
+import type { SettingDefinition, SettingDefinitionItem } from "obsidian";
 import { newDiv } from "./dom";
 
 // ------------------------------------------------------------------ knobs for tests
@@ -214,13 +215,95 @@ export class Plugin {
 
 // ------------------------------------------------------------------ settings
 
+/**
+ * PluginSettingTab with the 1.13 declarative API, rendered the way Obsidian does as far as the
+ * tests need: groups with headings, `visible` predicates, and the control types the plugin uses.
+ * The real app toggles visibility in place on refreshDomState(); the stub re-renders.
+ */
 export class PluginSettingTab {
   containerEl: HTMLElement;
+  settingItems: SettingDefinitionItem[] = [];
   constructor(
     public app: unknown,
     public plugin: unknown,
   ) {
     this.containerEl = newDiv();
+  }
+  getSettingDefinitions(): SettingDefinitionItem[] {
+    return [];
+  }
+  getControlValue(key: string): unknown {
+    return (this.plugin as { settings: Record<string, unknown> }).settings[key];
+  }
+  async setControlValue(key: string, value: unknown): Promise<void> {
+    (this.plugin as { settings: Record<string, unknown> }).settings[key] = value;
+  }
+  update(): void {
+    this.settingItems = this.getSettingDefinitions();
+  }
+  refreshDomState(): void {
+    this.display();
+  }
+  display(): void {
+    this.update();
+    this.containerEl.empty();
+    const shown = (v: boolean | (() => boolean) | undefined): boolean => (typeof v === "function" ? v() : v !== false);
+    const render = (item: SettingDefinitionItem): void => {
+      if ("type" in item && (item.type === "group" || item.type === "list")) {
+        if (!shown(item.visible)) return;
+        if (item.heading) new Setting(this.containerEl).setName(item.heading).setHeading();
+        for (const child of item.items ?? []) render(child);
+        return;
+      }
+      if ("type" in item && item.type === "page") return;
+      const def = item as SettingDefinition;
+      if (!shown(def.visible)) return;
+      const setting = new Setting(this.containerEl).setName(def.name);
+      if (typeof def.desc === "string") setting.setDesc(def.desc);
+      if (!def.control) return;
+      const c = def.control;
+      const current = this.getControlValue(c.key) ?? c.defaultValue;
+      const commit = (v: unknown): void => {
+        const err = (c.validate as ((x: unknown) => unknown) | undefined)?.(v);
+        if (typeof err === "string" && err) return;
+        void this.setControlValue(c.key, v);
+      };
+      switch (c.type) {
+        case "dropdown":
+          setting.addDropdown((d) => {
+            for (const [v, label] of Object.entries(c.options)) d.addOption(v, label);
+            d.setValue(String(current)).onChange(commit);
+          });
+          break;
+        case "toggle":
+          setting.addToggle((tg) => tg.setValue(Boolean(current)).onChange(commit));
+          break;
+        case "textarea":
+          setting.addTextArea((ta) => {
+            if (c.placeholder) ta.setPlaceholder(c.placeholder);
+            ta.setValue(String(current ?? "")).onChange(commit);
+          });
+          break;
+        case "number":
+          setting.addText((tx) => {
+            (tx.inputEl as HTMLInputElement).type = "number";
+            tx.setValue(String(current ?? "")).onChange((v) => commit(Number(v)));
+          });
+          break;
+        case "secret":
+          setting.addText((tx) => {
+            (tx.inputEl as HTMLInputElement).type = "password";
+            tx.setValue(String(current ?? "")).onChange(commit);
+          });
+          break;
+        default:
+          setting.addText((tx) => {
+            if ("placeholder" in c && c.placeholder) tx.setPlaceholder(c.placeholder);
+            tx.setValue(String(current ?? "")).onChange(commit);
+          });
+      }
+    };
+    for (const item of this.settingItems) render(item);
   }
 }
 

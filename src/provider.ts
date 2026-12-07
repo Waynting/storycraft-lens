@@ -20,6 +20,8 @@
 import { type ClaudeCliConfig, type CliResult, type CliRunner, CLI_TIMEOUT_MS, buildCliArgs, parseCliOutput } from "./claude-cli";
 import { type StringKey, t } from "./i18n";
 import type { Lang } from "./lang";
+import { claudeCliEngine } from "./build-flags";
+import { setTimer } from "./timers";
 import { extractJson } from "./validate";
 
 export type { ClaudeCliConfig, CliRunner } from "./claude-cli";
@@ -486,6 +488,17 @@ export function buildRequest(cfg: ProviderConfig, args: RequestArgs): HttpReques
   throw new Error(`engine ${cfg.kind} does not use HTTP`);
 }
 
+/** The engines this build offers, in menu order; the Claude Code engine only in a build that contains it (see build-flags.ts). */
+export function availableEngines(): { kind: ProviderKind; label: StringKey }[] {
+  const all: { kind: ProviderKind; label: StringKey }[] = [
+    { kind: "claude_cli", label: "sClaudeCli" },
+    { kind: "ollama", label: "sOllama" },
+    { kind: "anthropic", label: "sAnthropic" },
+    { kind: "instant", label: "sInstant" },
+  ];
+  return all.filter((e) => e.kind !== "claude_cli" || claudeCliEngine());
+}
+
 export function describeProvider(cfg: ProviderConfig): string {
   switch (cfg.kind) {
     case "ollama":
@@ -535,7 +548,7 @@ async function requestViaCli(cfg: ClaudeCliConfig, args: RequestArgs, runner: Cl
 }
 
 function sleep(ms: number): Promise<void> {
-  return new Promise((r) => setTimeout(r, ms));
+  return new Promise((r) => setTimer(() => r(), ms));
 }
 
 function trimSlash(url: string): string {

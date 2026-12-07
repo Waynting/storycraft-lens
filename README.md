@@ -10,7 +10,7 @@ The panel has one engine menu, one button, one summary and one curve. Nothing el
 
 The plugin splits the note into paragraphs (frontmatter removed), sends them to a language model in one request, and asks for a tension score per paragraph plus a two-sentence summary. You choose the engine in the panel's menu or in the settings:
 
-- **Your Claude Code** (opt-in, personal use): the `claude` command already installed and signed in on this computer, run headless (`claude -p`) with no tools, no MCP servers and no saved session; the note goes in through stdin. It runs under your own Claude account and Anthropic's terms; the plugin never reads or stores your credentials. No API key; each curve counts against your Claude plan. About 12 s with Haiku.
+- **Your Claude Code** (personal use; only in a build you make yourself, see Install): the `claude` command already installed and signed in on this computer, run headless (`claude -p`) with no tools, no MCP servers and no saved session; the note goes in through stdin. It runs under your own Claude account and Anthropic's terms; the plugin never reads or stores your credentials. No API key; each curve counts against your Claude plan. About 12 s with Haiku.
 - **Ollama**: a model running through Ollama, by default on your own computer. Free. About 20–30 s per note with the default model `qwen3.5:9b` on an Apple Silicon Mac with 24 GB RAM.
 - **Anthropic API**: a few seconds. Needs your own Anthropic API key (Haiku 5.5 by default); usage is billed to your Anthropic account.
 - **Instant** (default): no model at all. A rough curve from text cues (action, conflict, dialogue and exposition markers) in a few milliseconds; the summary says it is a draft.
@@ -19,15 +19,17 @@ Desktop only (`isDesktopOnly: true`).
 
 ## Install
 
+In Obsidian: Settings → Community plugins → Browse, search for **Storycraft Lens**, Install, then Enable. The "activity" icon in the ribbon opens the panel. Needs Obsidian 1.13.2 or newer.
+
 ### Manual install
 
 1. Download `main.js`, `manifest.json` and `styles.css` from the latest GitHub release.
 2. Create the folder `<vault>/.obsidian/plugins/storycraft-lens/` and copy the three files into it.
 3. In Obsidian, open Settings → Community plugins, reload the plugin list, and enable **Storycraft Lens**.
 
-### Claude Code setup (optional)
+### Claude Code engine (not in the published build)
 
-Pick "Your Claude Code" in the panel menu or the settings. Install Claude Code and sign in once (run `claude` in a terminal). On Windows the plugin looks for `claude.exe` or `claude.cmd`. The plugin looks for the command on PATH and in the usual places (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`); if yours is elsewhere, enter its full path in the settings.
+The published plugin does not include the "Your Claude Code" engine: it needs `child_process` and `fs`, which the community directory flags for every user, and it rides your own Claude plan. To use it on your own computer, build the plugin yourself with `npm run build:cli` (that is `STORYCRAFT_CLAUDE_CLI=1 npm run build`), copy `main.js` into the plugin folder, then pick "Your Claude Code" in the panel menu or the settings. Install Claude Code and sign in once (run `claude` in a terminal). On Windows the plugin looks for `claude.exe` or `claude.cmd`. The plugin looks for the command on PATH and in the usual places (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`); if yours is elsewhere, enter its full path in the settings.
 
 ### Ollama setup (optional)
 
@@ -61,7 +63,7 @@ The interface follows Obsidian's language setting (Chinese or English).
 - **What is sent:** when you run an analysis, the paragraph text of the active note (or of the current section) is sent to the selected engine, together with the section headings, image captions and the instructions (prompt). Frontmatter is removed first. The note's file name and path are not sent. Notes inside the folders listed under "Excluded folders" in the settings are never sent.
 - **Ollama:** the text goes to the configured Ollama URL, `http://localhost:11434` by default, which stays on your computer. If you point the URL at another machine, the note text goes to that machine.
 - **Anthropic:** the text is sent to Anthropic's Messages API (`https://api.anthropic.com`). This needs an Anthropic account and API key, and usage is billed by Anthropic. With "Server-side fallback" on (the default), Anthropic may re-run a refused request on another Anthropic model.
-- **Your Claude Code:** the text is handed to the local `claude` command on stdin, and that command sends it to Anthropic under your own Claude login; no key passes through the plugin. To find and run that command the plugin touches a few places outside the vault: it checks the usual install locations for the `claude` executable, creates an empty folder under the system temp directory to run it in (so none of your own projects' Claude Code settings apply), and on Windows may write the prompt to a temporary file there. `claude` is started as a child process. Nothing else outside the vault is read or written.
+- **Your Claude Code** (only in a build with the engine): the text is handed to the local `claude` command on stdin, and that command sends it to Anthropic under your own Claude login; no key passes through the plugin. To find and run that command the plugin touches a few places outside the vault: it checks the usual install locations for the `claude` executable, creates an empty folder under the system temp directory to run it in (so none of your own projects' Claude Code settings apply), and on Windows may write the prompt to a temporary file there. `claude` is started as a child process. Nothing else outside the vault is read or written.
 - **Instant:** nothing leaves your computer.
 - **Nothing is sent anywhere else.** The plugin has no telemetry and no analytics. It makes no network requests except the analysis request to the engine you selected, and only when you start an analysis.
 - **Files written in your vault:** every run writes a snapshot to `.storycraft/reviews/<note>/<time>.json` (the note's paragraph text, the full prompt, the model's raw reply, the curve, token counts) and appends one line per event (`review`, `review_failed`, `jump`) to `.storycraft/log.jsonl`. When a run fails, the raw reply is saved under `.storycraft/errors/<note>/`. The folder name can be changed in the settings ("Log folder"). These files stay in the vault and travel with any vault sync or backup; delete the folder to remove them.
@@ -75,6 +77,8 @@ npm run build          # tsc --noEmit + esbuild -> main.js
 npm test               # node:test: segmentation, validation, review pipeline, both providers
 npm run dev            # watch and rebuild (pair it with the Hot Reload plugin)
 ```
+
+`npm run build:cli` builds with the Claude Code engine (`STORYCRAFT_CLAUDE_CLI=1`); `npm run build` is the published build without it.
 
 Symlink the repo into a test vault, reload Obsidian and enable the plugin:
 
@@ -98,11 +102,11 @@ MIT. See [LICENSE](LICENSE).
 
 在側欄畫出目前筆記的**張力曲線**：一段一個點，點一下跳到那一段；曲線上方一句 50–100 字（英文 30–60 個詞）的簡評，說整篇的形狀和最該修的一處。中文（繁／簡）與英文筆記都可以。背後是一次很小的模型呼叫（每段一個 1–5 的分數加兩句話），本機 9B 模型約 20–30 秒。
 
-分析引擎四選一，預設是「即時」（什麼都不用裝、不送出任何東西）；想要模型讀的曲線，在側欄選單或設定頁改成「你的 Claude Code」、Ollama 或 Anthropic API（側欄的空白狀態也會提醒）。「你的 Claude Code」是給個人使用的選項：走你自己的 Claude 帳號與 Anthropic 的條款，插件不讀也不存任何憑證。
+公開版有三個引擎，預設是「即時」（什麼都不用裝、不送出任何東西）；想要模型讀的曲線，在側欄選單或設定頁改成 Ollama 或 Anthropic API（側欄的空白狀態也會提醒）。「你的 Claude Code」引擎只在自己 build 的版本裡（見〈安裝〉）：走你自己的 Claude 帳號與 Anthropic 的條款，插件不讀也不存任何憑證。
 
 | 引擎 | 要準備什麼 | 一次多久 | 文章去哪 | 曲線品質（希瓦實測） |
 |---|---|---|---|---|
-| **你的 Claude Code**（個人使用，需手動選） | 電腦上已裝並登入 Claude Code | 約 12 秒（haiku） | Anthropic，算在你的 Claude 方案 | 最好，簡評最準 |
+| **你的 Claude Code**（不在公開版，自己 build 才有） | 電腦上已裝並登入 Claude Code | 約 12 秒（haiku） | Anthropic，算在你的 Claude 方案 | 最好，簡評最準 |
 | **Ollama** | 裝 Ollama、拉 `qwen3.5:9b` | 20–30 秒 | 只到本機 | 好，有雜訊 |
 | **Anthropic API** | 自己的 API key（預設 Haiku） | 幾秒 | Anthropic，按 token 計費 | 好（12-06 用 Haiku 與 Sonnet 實跑） |
 | **即時**（預設） | 什麼都不用 | 毫秒 | 不離開本機 | 粗稿：只靠文字線索，和 9b 曲線相關 0.33–0.37（Spearman，同一篇內測，換文章會更低） |
@@ -121,7 +125,7 @@ MIT. See [LICENSE](LICENSE).
 
 ## 安裝
 
-一般使用者：從 GitHub release 下載 `main.js`、`manifest.json`、`styles.css`，放進 `<vault>/.obsidian/plugins/storycraft-lens/`，在「設定 → 社群外掛」裡啟用 Storycraft Lens。
+一般使用者：Obsidian → 設定 → 社群外掛 → 瀏覽，搜尋 **Storycraft Lens**，安裝後啟用；需要 Obsidian 1.13.2 以上。手動安裝：從 GitHub release 下載 `main.js`、`manifest.json`、`styles.css`，放進 `<vault>/.obsidian/plugins/storycraft-lens/`。
 
 開發用：
 
@@ -130,6 +134,8 @@ npm install
 npm run build          # tsc --noEmit + esbuild → main.js
 npm test               # node:test：切段、驗證、review 管線、兩個 provider
 ```
+
+公開版不包含「你的 Claude Code」引擎（它需要 child_process 與 fs，審查會對每個使用者標示警告，而且走你自己的 Claude 方案）。要用它就自己 build：`npm run build:cli`（等於 `STORYCRAFT_CLAUDE_CLI=1 npm run build`），把 `main.js` 放進外掛資料夾。
 
 把這個資料夾 symlink 進測試 vault，重載 Obsidian，啟用 Storycraft Lens：
 

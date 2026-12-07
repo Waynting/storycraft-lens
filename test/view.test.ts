@@ -36,7 +36,7 @@ test("empty state: a fresh install shows Instant and the line pointing to the ot
   view.setEmpty("story.md");
   assert.equal(q(view, ".sc-status")?.textContent, t("empty"));
   const hints = qa(view, ".sc-hint").map((e) => e.textContent);
-  assert.deepEqual(hints, [t("engineHint", { engine: describeProvider(plugin.providerConfig()) })]);
+  assert.deepEqual(hints, [t("engineHintCli", { engine: describeProvider(plugin.providerConfig()) })]);
   assert.match(hints[0]!, /Claude Code/);
   assert.equal((q(view, "select.sc-engine") as HTMLSelectElement).value, "instant");
   assert.equal(view.shownNote(), "story.md");
@@ -46,7 +46,7 @@ test("empty state: the engine line names the engine in use", async () => {
   const { view, plugin } = await viewFor({ provider: "ollama" });
   view.setEmpty();
   const hints = qa(view, ".sc-hint").map((e) => e.textContent);
-  assert.deepEqual(hints, [t("engineHint", { engine: describeProvider(plugin.providerConfig()) })]);
+  assert.deepEqual(hints, [t("engineHintCli", { engine: describeProvider(plugin.providerConfig()) })]);
 });
 
 test("engine <select> lists the four engines and reflects activeProvider()", async () => {
@@ -73,7 +73,7 @@ test("engine <select>: picking an engine calls setProvider and re-renders the em
   assert.equal(plugin.settings.provider, "ollama");
   // re-rendered with the Ollama engine line
   const hint = q(view, ".sc-hint")?.textContent ?? "";
-  assert.equal(hint, t("engineHint", { engine: describeProvider(plugin.providerConfig()) }));
+  assert.equal(hint, t("engineHintCli", { engine: describeProvider(plugin.providerConfig()) }));
 });
 
 test("loading state disables the engine menu and the button", async () => {

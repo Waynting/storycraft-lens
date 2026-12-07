@@ -107,7 +107,7 @@ footer .mail{color:var(--text);font-weight:500}
 <header class="top">
   <div class="brand">
     <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-    Storycraft Lens <span class="tag">Obsidian · v0.2.3</span>
+    Storycraft Lens <span class="tag">Obsidian · v0.3.0</span>
   </div>
   <div class="lang" role="group" aria-label="語言 / Language"><button type="button" data-lang="zh" aria-pressed="true">中文</button><button type="button" data-lang="en" aria-pressed="false">English</button></div>
 </header>
@@ -136,7 +136,7 @@ footer .mail{color:var(--text);font-weight:500}
   <figure class="panel">
     <div class="panel-box">
       <div class="bar">
-        <span class="select"><span class="zh">你的 Claude Code</span><span class="en">Your Claude Code</span></span>
+        <span class="select">Anthropic API</span>
         <span class="button"><span class="zh">重新分析</span><span class="en">Re-analyze</span></span>
       </div>
       <p class="summary zh">張力開頭被百科式介紹壓在低點，進入旅程後靠與孩子互動緩緩抬起，在¶21–22首次被索錢打破平靜，並於¶31孩子糾纏奪相機達到高峰，之後迅速回落成流水帳收尾。</p>
@@ -177,12 +177,11 @@ footer .mail{color:var(--text);font-weight:500}
 
 <section class="engines">
   <p class="kicker"><span class="zh">引擎</span><span class="en">Engines</span></p>
-  <h2 class="zh">四選一，隨時切。</h2>
-  <h2 class="en">Four engines, switch any time.</h2>
+  <h2 class="zh">三選一，隨時切。</h2>
+  <h2 class="en">Three engines, switch any time.</h2>
   <table class="zh">
     <thead><tr><th>引擎</th><th>要準備什麼</th><th>一次多久</th><th>文章去哪</th></tr></thead>
     <tbody>
-      <tr><td>你的 Claude Code<br><small>個人使用，需手動選</small></td><td>電腦上已安裝並登入的 Claude Code；不用 API key，算在你的 Claude 方案</td><td>約 12 秒（Haiku）</td><td>Anthropic，經由本機的 <code>claude</code> 指令</td></tr>
       <tr><td>Ollama</td><td><code>ollama pull qwen3.5:9b</code>（約 7.6 GB；24 GB RAM 的 Mac 可跑）</td><td>20–30 秒</td><td>只到本機（或你指定的 Ollama 位址）</td></tr>
       <tr><td>Anthropic API</td><td>自己的 API key，預設 Haiku 5.5；按 token 計費，每篇不到一美分</td><td>幾秒</td><td>Anthropic Messages API</td></tr>
       <tr><td>即時<br><small>預設</small></td><td>什麼都不用。只靠中英文文字線索粗估，簡評會註明是粗稿</td><td>毫秒</td><td>不離開本機</td></tr>
@@ -191,12 +190,13 @@ footer .mail{color:var(--text);font-weight:500}
   <table class="en">
     <thead><tr><th>Engine</th><th>What you need</th><th>Per note</th><th>Where the text goes</th></tr></thead>
     <tbody>
-      <tr><td>Your Claude Code<br><small>opt-in, personal use</small></td><td>Claude Code installed and signed in on this computer; no API key, counts against your Claude plan</td><td>About 12 s (Haiku)</td><td>Anthropic, through the local <code>claude</code> command</td></tr>
       <tr><td>Ollama</td><td><code>ollama pull qwen3.5:9b</code> (about 7.6 GB; runs on a 24 GB Mac)</td><td>20–30 s</td><td>Your computer only (or the Ollama URL you set)</td></tr>
       <tr><td>Anthropic API</td><td>Your own API key, Haiku 5.5 by default; billed per token, under a cent per note</td><td>A few seconds</td><td>Anthropic Messages API</td></tr>
       <tr><td>Instant<br><small>default</small></td><td>Nothing. A rough curve from text cues; the summary says it is a draft</td><td>Milliseconds</td><td>Never leaves your computer</td></tr>
     </tbody>
   </table>
+  <p class="note zh">另有「你的 Claude Code」引擎（用電腦上已登入的 Claude Code，算在你的方案），只在自己從原始碼 build 的版本裡，做法見 GitHub 的 README。</p>
+  <p class="note en">A fourth engine, "Your Claude Code" (the signed-in Claude Code on your computer, on your own plan), exists only in a build you make from source; the GitHub README explains how.</p>
 </section>
 
 <section class="data">
@@ -207,32 +207,30 @@ footer .mail{color:var(--text);font-weight:500}
     <li>送出的是段落正文、小節標題、圖說和指令。<span>frontmatter 先去掉；檔名與路徑不送；排除資料夾裡的筆記從不送出。</span></li>
     <li>沒有遙測、沒有分析統計。<span>除了那一次分析請求，外掛不做任何網路連線。</span></li>
     <li>快照與事件 log 寫在 vault 的 <code>.storycraft/</code>。<span>資料夾名稱可改；它會跟著你的 vault 同步，刪掉資料夾就沒了。</span></li>
-    <li>Anthropic API key 以明文存在外掛的 <code>data.json</code>。<span>不要把它放進 git 或公開同步；用 Claude Code 引擎就不需要 key。</span></li>
+    <li>Anthropic API key 以明文存在外掛的 <code>data.json</code>。<span>不要把它放進 git 或公開同步。</span></li>
   </ul>
   <ul class="en">
     <li>What is sent: paragraph text, section headings, captions and the prompt. <span>Frontmatter is removed first; the file name and path are not sent; notes in excluded folders are never sent.</span></li>
     <li>No telemetry, no analytics. <span>Apart from that one analysis request, the plugin makes no network connection.</span></li>
     <li>Snapshots and an event log live in <code>.storycraft/</code> inside the vault. <span>The folder is configurable, travels with your vault sync, and is gone when you delete it.</span></li>
-    <li>An Anthropic API key is stored unencrypted in the plugin's <code>data.json</code>. <span>Keep it out of git and public sync; the Claude Code engine needs no key at all.</span></li>
+    <li>An Anthropic API key is stored unencrypted in the plugin's <code>data.json</code>. <span>Keep it out of git and public sync.</span></li>
   </ul>
 </section>
 
 <section id="install">
   <p class="kicker"><span class="zh">安裝</span><span class="en">Install</span></p>
-  <h2 class="zh">三個檔案，一個資料夾。</h2>
-  <h2 class="en">Three files, one folder.</h2>
+  <h2 class="zh">在 Obsidian 裡搜尋就有。</h2>
+  <h2 class="en">Search for it inside Obsidian.</h2>
   <ol class="install zh">
-    <li>到 <a href="https://github.com/Waynting/storycraft-lens/releases/latest">最新的 GitHub release</a> 下載 <code>main.js</code>、<code>manifest.json</code>、<code>styles.css</code>。</li>
-    <li>建立 <code>&lt;vault&gt;/.obsidian/plugins/storycraft-lens/</code>，把三個檔案放進去。</li>
-    <li>Obsidian → 設定 → 社群外掛，重新整理清單，啟用 <strong>Storycraft Lens</strong>。側欄的「activity」圖示就是它。</li>
+    <li>Obsidian → 設定 → 社群外掛 → 瀏覽，搜尋 <strong>Storycraft Lens</strong>。</li>
+    <li>安裝、啟用。側欄的「activity」圖示就是它；打開一篇筆記，按「分析這篇」。</li>
   </ol>
   <ol class="install en">
-    <li>Download <code>main.js</code>, <code>manifest.json</code> and <code>styles.css</code> from the <a href="https://github.com/Waynting/storycraft-lens/releases/latest">latest GitHub release</a>.</li>
-    <li>Create <code>&lt;vault&gt;/.obsidian/plugins/storycraft-lens/</code> and copy the three files into it.</li>
-    <li>Obsidian → Settings → Community plugins, reload the list, enable <strong>Storycraft Lens</strong>. The "activity" icon in the ribbon opens the panel.</li>
+    <li>Obsidian → Settings → Community plugins → Browse, search for <strong>Storycraft Lens</strong>.</li>
+    <li>Install and enable. The "activity" icon in the ribbon opens the panel; open a note and press Analyze.</li>
   </ol>
-  <p class="note zh">桌面版限定（macOS、Linux、Windows）。目前還沒有上架社群外掛清單，先用手動安裝。開源，MIT 授權。</p>
-  <p class="note en">Desktop only (macOS, Linux, Windows). Not yet in the community plugin list; manual install for now. Open source, MIT license.</p>
+  <p class="note zh">桌面版限定（macOS、Linux、Windows），需要 Obsidian 1.13.2 以上。想手動安裝：到 <a href="https://github.com/Waynting/storycraft-lens/releases/latest">最新的 GitHub release</a> 下載 <code>main.js</code>、<code>manifest.json</code>、<code>styles.css</code>，放進 <code>&lt;vault&gt;/.obsidian/plugins/storycraft-lens/</code>。開源，MIT 授權。</p>
+  <p class="note en">Desktop only (macOS, Linux, Windows), Obsidian 1.13.2 or newer. Manual install: download <code>main.js</code>, <code>manifest.json</code> and <code>styles.css</code> from the <a href="https://github.com/Waynting/storycraft-lens/releases/latest">latest GitHub release</a> into <code>&lt;vault&gt;/.obsidian/plugins/storycraft-lens/</code>. Open source, MIT license.</p>
 </section>
 </main>
 

@@ -95,3 +95,33 @@ test("saving another setting before an engine is chosen does not write the defau
   assert.deepEqual(saved.excludedFolders, ["Private", "Drafts/secret"]);
   assert.ok(!("provider" in saved));
 });
+
+test("number controls: validate() rejects out-of-range values and setControlValue stores integers", async () => {
+  const { tab, plugin } = await tabFor({ provider: "ollama" });
+  const numCtx = tab
+    .getSettingDefinitions()
+    .flatMap((i) => ("items" in i ? (i.items ?? []) : [i]))
+    .find((d) => "control" in d && d.control?.key === "ollamaNumCtx");
+  assert.ok(numCtx && "control" in numCtx && numCtx.control?.type === "number");
+  const validate = numCtx.control.validate!;
+  assert.equal(validate(0), undefined);
+  assert.equal(validate(16384), undefined);
+  assert.equal(typeof validate(100), "string");
+  await tab.setControlValue("ollamaNumCtx", 16384.7);
+  assert.equal(plugin.settings.ollamaNumCtx, 16384);
+  await tab.setControlValue("maxTokens", Number.NaN);
+  assert.equal(plugin.settings.maxTokens, 4000);
+});
+
+test("every control key is a settings property, and the engine sections hide for other engines", async () => {
+  const { tab, plugin } = await tabFor({ provider: "anthropic" });
+  const keys = new Set(Object.keys(plugin.settings));
+  for (const item of tab.getSettingDefinitions()) {
+    for (const d of "items" in item ? (item.items ?? []) : [item]) {
+      if ("control" in d && d.control) assert.ok(keys.has(d.control.key), `unknown key ${d.control.key}`);
+    }
+  }
+  assert.deepEqual(headings(tab), ["Anthropic", t("sLogHeading")]);
+  const key = tab.containerEl.querySelector('input[type="password"]') as HTMLInputElement;
+  assert.ok(key, "the API key is a masked input");
+});
