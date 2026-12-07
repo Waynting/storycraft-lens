@@ -90,7 +90,16 @@ MIT. See [LICENSE](LICENSE).
 
 在側欄畫出目前筆記的**張力曲線**：一段一個點，點一下跳到那一段；曲線上方一句 50–100 字（英文 30–60 個詞）的簡評，說整篇的形狀和最該修的一處。中文（繁／簡）與英文筆記都可以。背後是一次很小的模型呼叫（每段一個 1–5 的分數加兩句話），本機 9B 模型約 20–30 秒。
 
-分析引擎二選一：**Ollama**（預設；預設位址是本機 `localhost`，免費）或 **Anthropic API**（快而準，要自己的 API key，費用由 Anthropic 計費，文章會送到 Anthropic）。
+分析引擎四選一，預設是「你的 Claude Code」；想用 Ollama 或 Anthropic API，到設定頁切換（側欄的空白狀態也會提醒）：
+
+| 引擎 | 要準備什麼 | 一次多久 | 文章去哪 | 曲線品質（希瓦實測） |
+|---|---|---|---|---|
+| **你的 Claude Code**（預設） | 電腦上已裝並登入 Claude Code | 約 20 秒（haiku） | Anthropic，算在你的 Claude 方案 | 最好，簡評最準 |
+| **Ollama** | 裝 Ollama、拉 `qwen3.5:9b` | 20–30 秒 | 只到本機 | 好，有雜訊 |
+| **Anthropic API** | 自己的 API key（預設 Haiku） | 幾秒 | Anthropic，按 token 計費 | 同上（未實跑） |
+| **即時** | 什麼都不用 | 毫秒 | 不離開本機 | 粗稿：只靠文字線索，和 9b 曲線相關 0.35–0.48 |
+
+「你的 Claude Code」引擎是直接呼叫使用者電腦上的 `claude -p --output-format json --json-schema …`，不開工具、不存 session，文章從 stdin 送進去；不用 API key。「即時」引擎用手寫的中英文線索表（動作、衝突、對話、標點、句長、解說與反思標記）算分、平滑後壓成 1–5，當作沒有模型時的粗稿，簡評會註明。曾試過在 Obsidian 內用 WebGPU 跑 Qwen3-1.7B：跑得通、載入 4 秒、但曲線幾乎是平的（和 9b 相關 0 到 -0.35），所以沒有內建。
 
 ## 目前狀態（2026-12-06）
 
@@ -129,7 +138,7 @@ brew install ollama          # 或 https://ollama.com/download；需要 0.40 以
 ollama pull qwen3.5:9b       # 約 7.6 GB；24 GB RAM 的 Mac 可跑
 ```
 
-設定頁預設就是 Ollama、`qwen3.5:9b`、`num_ctx` 自動（依文章長度估，希瓦這篇 8k）。每次分析後 Ollama 會把模型留在記憶體 15 分鐘（`keep_alive: "15m"`），預設模型約佔 7.6 GB，之後自動釋放。
+引擎切到 Ollama 後，預設模型是 `qwen3.5:9b`、`num_ctx` 自動（依文章長度估，希瓦這篇 8k）。每次分析後 Ollama 會把模型留在記憶體 15 分鐘（`keep_alive: "15m"`），預設模型約佔 7.6 GB，之後自動釋放。
 
 Ollama 0.40 在 Apple Silicon 上預設用 MLX runner，它沒有 xgrammar，所以 `format` 會回 501「structured output is unavailable」。插件收到後自動改成「把 schema 寫進 prompt、自己剝出 JSON」的模式重送，快照裡記為 `schema_mode: "prompt"`；側欄狀態列會寫「本機模型不支援格式約束，改用 prompt 模式繼續」，這不是錯誤。要 grammar 約束就拉 GGUF tag，例如 `ollama pull qwen3.5:9b-q4_K_M`。
 
@@ -189,6 +198,8 @@ Ollama 0.40 在 Apple Silicon 上預設用 MLX runner，它沒有 xgrammar，所
 - **送出什麼**：按下分析時，把目前筆記（或這一節）的段落正文、小節標題、圖說和 prompt 送給選定的引擎；frontmatter 先去掉，檔名與路徑不送。排除資料夾內的筆記不會送。除了這一次分析請求，插件不做任何網路連線，沒有遙測。
 - **Ollama**：送到設定的 Ollama 位址，預設 `http://localhost:11434`，也就是本機。位址改成別台機器時，文章會送到那台機器。
 - **Anthropic**：送到 Anthropic Messages API，需要 Anthropic 帳號與 API key，費用由 Anthropic 計費。
+- **你的 Claude Code**：筆記正文從 stdin 交給本機的 `claude` 指令，由它送到 Anthropic；不經過這個插件的任何 key。
+- **即時**：不送出任何東西。
 - **API key 以明文（未加密）存在 vault 裡的 `.obsidian/plugins/storycraft-lens/data.json`**，會跟著 vault 的任何同步（Obsidian Sync、iCloud、Dropbox、git 等）一起走。不要放進 git 或公開同步。
 - 每次分析的快照（段落正文、prompt、原始回應、曲線、token 數）寫到 vault 的 `.storycraft/reviews/<note>/<ts>.json`；失敗時原始回應存到 `.storycraft/errors/<note>/`；每個事件（`review`、`review_failed`、`jump`）一行寫到 `.storycraft/log.jsonl`。這些檔案也會跟著 vault 同步；資料夾名稱可在設定頁改。
 

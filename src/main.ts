@@ -2,7 +2,8 @@ import { type Editor, MarkdownView, type MarkdownFileInfo, Notice, Plugin, TFile
 import { detectUiLang, setUiLang, t } from "./i18n";
 import { locateParagraph } from "./locate";
 import { type LogEventBody, reviewEvent } from "./log";
-import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type ProviderConfig, ProviderError } from "./provider";
+import { nodeCli } from "./node-cli";
+import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_INSTANT_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type ProviderConfig, ProviderError } from "./provider";
 import { NoParagraphsError, type ReviewSnapshot, type ScopeKind, TooLongError, runReview } from "./review";
 import { DEFAULT_SETTINGS, StorycraftSettingTab, type StorycraftSettings } from "./settings";
 import { VaultLogSink } from "./vault-sink";
@@ -207,7 +208,7 @@ export default class StorycraftLensPlugin extends Plugin {
       const markdown = editor.getValue();
       const cursorLine = editor.getCursor().line;
       const view = await this.activateView();
-      view?.setLoading(cfg.kind === "ollama" ? t("analyzingLocal") : t("analyzing"), note);
+      view?.setLoading(cfg.kind === "ollama" ? t("analyzingLocal") : cfg.kind === "claude_cli" ? t("analyzingCli") : t("analyzing"), note);
       try {
         // no `lang`: runReview detects it from the segmented paragraphs, not from frontmatter, links or code
         const snapshot = await runReview({
@@ -217,6 +218,7 @@ export default class StorycraftLensPlugin extends Plugin {
           cursorLine,
           cfg,
           http: obsidianHttp(cfg),
+          cli: nodeCli,
           onStatus: (m) => this.findView()?.setStatus(m),
         });
         this.snapshots.set(note, snapshot);
@@ -224,7 +226,9 @@ export default class StorycraftLensPlugin extends Plugin {
         this.showIfCurrent(note, (v) => v.setSnapshot(snapshot));
         const path = await this.safeSink(() => this.sink.writeSnapshot(snapshot));
         await this.safeSink(() => this.sink.appendEvent(reviewEvent(snapshot)));
-        const cost = snapshot.provider === "ollama" ? t("seconds", { s: (snapshot.duration_ms / 1000).toFixed(0) }) : `$${snapshot.cost_usd.toFixed(3)}`;
+        const seconds = (snapshot.duration_ms / 1000).toFixed(0);
+        const cost =
+          snapshot.provider === "anthropic" ? `${snapshot.cost_usd.toFixed(3)}` : snapshot.provider === "claude_cli" ? t("costPlan", { s: seconds }) : snapshot.provider === "instant" ? t("costInstant") : t("seconds", { s: seconds });
         new Notice(snapshot.curve ? t("done", { n: snapshot.curve.points.length, cost }) : t("doneFailed", { path: path ?? "—" }));
       } catch (e) {
         const known = e instanceof TooLongError || e instanceof NoParagraphsError;
@@ -245,7 +249,7 @@ export default class StorycraftLensPlugin extends Plugin {
               review: started.toISOString(),
               scope,
               provider: cfg.kind,
-              model: cfg.model,
+              model: cfg.kind === "instant" ? "cues-v1" : cfg.model,
               error: (e as Error).message,
               duration_ms: Date.now() - started.getTime(),
               raw_path: rawPath,
@@ -280,10 +284,16 @@ export default class StorycraftLensPlugin extends Plugin {
 
   providerConfig(): ProviderConfig {
     const s = this.settings;
-    if (s.provider === "ollama") {
-      return { ...DEFAULT_OLLAMA_CONFIG, baseUrl: s.ollamaUrl, model: s.ollamaModel, think: s.ollamaThink, numCtx: s.ollamaNumCtx, numPredict: s.ollamaNumPredict };
+    switch (s.provider) {
+      case "ollama":
+        return { ...DEFAULT_OLLAMA_CONFIG, baseUrl: s.ollamaUrl, model: s.ollamaModel, think: s.ollamaThink, numCtx: s.ollamaNumCtx, numPredict: s.ollamaNumPredict };
+      case "claude_cli":
+        return { ...DEFAULT_CLAUDE_CLI_CONFIG, bin: s.claudeBin || DEFAULT_CLAUDE_CLI_CONFIG.bin, model: s.claudeModel || DEFAULT_CLAUDE_CLI_CONFIG.model };
+      case "instant":
+        return DEFAULT_INSTANT_CONFIG;
+      default:
+        return { ...DEFAULT_ANTHROPIC_CONFIG, apiKey: s.apiKey, model: s.model, effort: s.effort, maxTokens: s.maxTokens, serverSideFallback: s.serverSideFallback };
     }
-    return { ...DEFAULT_ANTHROPIC_CONFIG, apiKey: s.apiKey, model: s.model, effort: s.effort, maxTokens: s.maxTokens, serverSideFallback: s.serverSideFallback };
   }
 
   // ------------------------------------------------------------------ logging & navigation

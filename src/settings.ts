@@ -1,7 +1,8 @@
 import { type App, PluginSettingTab, Setting } from "obsidian";
 import { t } from "./i18n";
 import type StorycraftLensPlugin from "./main";
-import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_OLLAMA_CONFIG, EFFORTS, type Effort, MODELS, OLLAMA_SUGGESTED_MODELS, type ProviderKind } from "./provider";
+import { CLAUDE_CLI_MODELS } from "./claude-cli";
+import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_OLLAMA_CONFIG, EFFORTS, type Effort, MODELS, OLLAMA_SUGGESTED_MODELS, type ProviderKind } from "./provider";
 
 export interface StorycraftSettings {
   provider: ProviderKind;
@@ -17,6 +18,9 @@ export interface StorycraftSettings {
   ollamaThink: boolean;
   ollamaNumCtx: number;
   ollamaNumPredict: number;
+  // the user's Claude Code command
+  claudeBin: string;
+  claudeModel: string;
   /** vault-relative folder for snapshots and log.jsonl */
   logDir: string;
   /** vault-relative folders whose notes are never sent anywhere */
@@ -24,7 +28,8 @@ export interface StorycraftSettings {
 }
 
 export const DEFAULT_SETTINGS: StorycraftSettings = {
-  provider: "ollama",
+  // the Claude Code most writers already have; Ollama and the API are a switch away in this tab
+  provider: "claude_cli",
   apiKey: "",
   model: DEFAULT_ANTHROPIC_CONFIG.model,
   effort: DEFAULT_ANTHROPIC_CONFIG.effort,
@@ -35,6 +40,8 @@ export const DEFAULT_SETTINGS: StorycraftSettings = {
   ollamaThink: DEFAULT_OLLAMA_CONFIG.think,
   ollamaNumCtx: DEFAULT_OLLAMA_CONFIG.numCtx,
   ollamaNumPredict: DEFAULT_OLLAMA_CONFIG.numPredict,
+  claudeBin: DEFAULT_CLAUDE_CLI_CONFIG.bin,
+  claudeModel: DEFAULT_CLAUDE_CLI_CONFIG.model,
   logDir: ".storycraft",
   excludedFolders: [],
 };
@@ -57,8 +64,10 @@ export class StorycraftSettingTab extends PluginSettingTab {
       .setName(t("sEngine"))
       .setDesc(t("sEngineDesc"))
       .addDropdown((d) => {
+        d.addOption("claude_cli", t("sClaudeCli"));
         d.addOption("ollama", t("sOllama"));
         d.addOption("anthropic", t("sAnthropic"));
+        d.addOption("instant", t("sInstant"));
         d.setValue(s.provider).onChange(async (v) => {
           s.provider = v as ProviderKind;
           await save();
@@ -67,7 +76,8 @@ export class StorycraftSettingTab extends PluginSettingTab {
       });
 
     if (s.provider === "ollama") this.renderOllama(containerEl, save);
-    else this.renderAnthropic(containerEl, save);
+    else if (s.provider === "anthropic") this.renderAnthropic(containerEl, save);
+    else if (s.provider === "claude_cli") this.renderClaudeCli(containerEl, save);
 
     new Setting(containerEl).setName(t("sLogHeading")).setHeading();
 
@@ -161,6 +171,35 @@ export class StorycraftSettingTab extends PluginSettingTab {
           }
         }),
       );
+  }
+
+  private renderClaudeCli(containerEl: HTMLElement, save: () => Promise<void>): void {
+    const s = this.plugin.settings;
+    new Setting(containerEl).setName("Claude Code").setHeading();
+
+    new Setting(containerEl)
+      .setName(t("sClaudeBin"))
+      .setDesc(t("sClaudeBinDesc"))
+      .addText((text) =>
+        text
+          .setPlaceholder(DEFAULT_CLAUDE_CLI_CONFIG.bin)
+          .setValue(s.claudeBin)
+          .onChange(async (v) => {
+            s.claudeBin = v.trim() || DEFAULT_CLAUDE_CLI_CONFIG.bin;
+            await save();
+          }),
+      );
+
+    new Setting(containerEl)
+      .setName(t("sModel"))
+      .setDesc(t("sClaudeModelDesc"))
+      .addDropdown((d) => {
+        for (const m of CLAUDE_CLI_MODELS) d.addOption(m.id, m.label);
+        d.setValue(s.claudeModel).onChange(async (v) => {
+          s.claudeModel = v;
+          await save();
+        });
+      });
   }
 
   private renderAnthropic(containerEl: HTMLElement, save: () => Promise<void>): void {

@@ -1,11 +1,13 @@
 /* Storycraft Lens side panel: one button, one summary, one tension curve running down the page */
 .storycraft-view { padding: 0 4px 16px; font-size: var(--font-ui-small); }
-.storycraft-view .sc-bar { display: flex; justify-content: flex-end; margin: 4px 0 8px; }
+.storycraft-view .sc-bar { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin: 4px 0 8px; }
+.storycraft-view .sc-bar select.sc-engine { font-size: var(--font-ui-smaller); height: auto; padding: 2px 22px 2px 8px; max-width: 60%; }
 .storycraft-view .sc-bar button { font-size: var(--font-ui-smaller); padding: 2px 10px; height: auto; }
 .storycraft-view .sc-status { color: var(--text-muted); padding: 8px; line-height: 1.5; }
 .storycraft-view .sc-status-main { color: var(--text-normal); }
 .storycraft-view .sc-status-detail, .storycraft-view .sc-status-elapsed { font-size: 0.9em; margin-top: 4px; }
 .storycraft-view .sc-status-elapsed { font-variant-numeric: tabular-nums; }
+.storycraft-view .sc-hint { color: var(--text-faint); font-size: var(--font-ui-smaller); padding: 0 8px; line-height: 1.5; }
 .storycraft-view .sc-error { color: var(--text-error); white-space: pre-wrap; padding: 8px; border: 1px solid var(--background-modifier-error); border-radius: 6px; }
 .storycraft-view details { margin: 6px 0; }
 .storycraft-view summary { cursor: pointer; color: var(--text-muted); }

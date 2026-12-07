@@ -6,7 +6,8 @@
 import { t } from "./i18n";
 import { detectLanguage, type Lang } from "./lang";
 import { buildUserMessage, retryFeedback, systemPrompt } from "./prompt";
-import { describeProvider, type Effort, type HttpFn, maxParagraphs, type ProviderConfig, ProviderError, type ProviderKind, requestReport, type SchemaMode, translateOr, type Usage } from "./provider";
+import { INSTANT_MODEL, instantCurve } from "./instant";
+import { type CliRunner, describeProvider, type Effort, type HttpFn, maxParagraphs, type ProviderConfig, ProviderError, type ProviderKind, requestReport, type SchemaMode, translateOr, type Usage } from "./provider";
 import { CURVE_JSON_SCHEMA } from "./schema";
 import { LONG_PIECE_WORDS, type Paragraph, segment, selectSection, wordsOf } from "./segment";
 import { clipSummary, type Curve, extractJson, validateCurve } from "./validate";
@@ -95,6 +96,8 @@ export interface RunReviewArgs {
   lang?: Lang;
   cfg: ProviderConfig;
   http: HttpFn;
+  /** runs the Claude Code command for the claude_cli engine (node-cli.ts); without it that engine reports itself unavailable */
+  cli?: CliRunner;
   /** skip the long-piece guard */
   force?: boolean;
   onStatus?: (message: string) => void;
@@ -125,6 +128,37 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
   const paragraphLimit = maxParagraphs(args.cfg);
   if (paragraphs.length > paragraphLimit) throw new TooManyParagraphsError(paragraphs.length, paragraphLimit, words);
   const lang = args.lang ?? detectLanguage(paragraphs.map((p) => p.text).join("\n"));
+
+  if (args.cfg.kind === "instant") {
+    // no model: score from text cues and return at once
+    const started = now();
+    status(translateOr("statusInstant", "Scoring from text cues…"));
+    const curve = instantCurve(paragraphs, lang);
+    status(t("statusDone"));
+    return {
+      version: 2,
+      ts: started.toISOString(),
+      note: args.note,
+      scope: scopeInfo,
+      provider: "instant",
+      schema_mode: "format",
+      model: INSTANT_MODEL,
+      effort: null,
+      lang,
+      sections,
+      paragraphs,
+      words,
+      prompt: { system: "", user: "" },
+      response_text: "",
+      attempts: 1,
+      attempt_errors: [],
+      curve,
+      error: null,
+      usage: { input_tokens: 0, output_tokens: 0 },
+      cost_usd: 0,
+      duration_ms: now().getTime() - started.getTime(),
+    };
+  }
 
   const scopeNote =
     scopeInfo.kind === "section"
@@ -162,6 +196,7 @@ export async function runReview(args: RunReviewArgs): Promise<ReviewSnapshot> {
     const res = await requestReport(args.cfg, args.http, { system, user: userForAttempt, schema: CURVE_JSON_SCHEMA, paragraphs: paragraphs.length, lang }, {
       onRetry: (err: ProviderError) => status(err.retryable ? t("statusRetryLater", { error: err.message }) : t("statusResent", { error: err.message })),
       schemaMode, // the second attempt goes straight to prompt mode when the first learned the runner cannot enforce a schema
+      cli: args.cli,
     });
     usage.input_tokens += res.usage.input_tokens;
     usage.output_tokens += res.usage.output_tokens;

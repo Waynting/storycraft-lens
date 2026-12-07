@@ -6,6 +6,15 @@
 import { ItemView, type WorkspaceLeaf } from "obsidian";
 import { t } from "./i18n";
 import type StorycraftLensPlugin from "./main";
+import { describeProvider, type ProviderKind } from "./provider";
+
+/** the engines in the panel's dropdown, in the order of the settings page */
+const ENGINES: { kind: ProviderKind; label: "sClaudeCli" | "sOllama" | "sAnthropic" | "sInstant" }[] = [
+  { kind: "claude_cli", label: "sClaudeCli" },
+  { kind: "ollama", label: "sOllama" },
+  { kind: "anthropic", label: "sAnthropic" },
+  { kind: "instant", label: "sInstant" },
+];
 import type { ReviewSnapshot } from "./review";
 import type { CurvePoint } from "./validate";
 
@@ -123,6 +132,17 @@ export class StorycraftView extends ItemView {
     root.addClass("storycraft-view");
 
     const bar = root.createDiv({ cls: "sc-bar" });
+    // the same engine switch as the settings page; Ollama's address and the API key still live there
+    const engine = bar.createEl("select", { cls: "dropdown sc-engine", attr: { "aria-label": "engine" } });
+    for (const e of ENGINES) engine.createEl("option", { text: t(e.label), attr: { value: e.kind } });
+    engine.value = this.plugin.settings.provider;
+    engine.disabled = this.state.kind === "loading";
+    engine.onchange = () => {
+      this.plugin.settings.provider = engine.value as ProviderKind;
+      void this.plugin.saveSettings().then(() => {
+        if (this.state.kind === "empty") this.render();
+      });
+    };
     const btn = bar.createEl("button", { text: this.state.kind === "report" ? t("reanalyze") : t("analyze") });
     btn.disabled = this.state.kind === "loading";
     btn.onclick = () => void this.plugin.reviewActiveNote("note");
@@ -130,6 +150,7 @@ export class StorycraftView extends ItemView {
     switch (this.state.kind) {
       case "empty":
         root.createDiv({ cls: "sc-status", text: t("empty") });
+        root.createDiv({ cls: "sc-hint", text: t("engineHint", { engine: describeProvider(this.plugin.providerConfig()) }) });
         return;
       case "loading": {
         const box = root.createDiv({ cls: "sc-status" });

@@ -4,6 +4,8 @@
  *   npm run day0 -- <note.md>                      # Ollama by default, Anthropic when ANTHROPIC_API_KEY is set
  *   npm run day0 -- <note.md> --provider ollama --model qwen3.5:9b --think
  *   npm run day0 -- <note.md> --provider anthropic --model claude-sonnet-5-5
+ *   npm run day0 -- <note.md> --provider claude_cli --model haiku      # your own Claude Code command, no key
+ *   npm run day0 -- <note.md> --provider instant                      # text cues only, no model
  *   npm run day0 -- <note.md> --dump-prompt        # no API: print what would be sent
  *   npm run day0 -- <note.md> --section 60         # only the section containing line 60 (0-based)
  *   flags: --effort <low|medium|high|xhigh|max> (anthropic) --ollama-url <url> --num-ctx <n> --num-predict <n> (ollama)
@@ -15,7 +17,8 @@ import { setUiLang, type UiLang } from "../src/i18n";
 import { detectLanguage, type Lang } from "../src/lang";
 import { reviewEvent } from "../src/log";
 import { buildUserMessage, systemPrompt } from "../src/prompt";
-import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_OLLAMA_CONFIG, EFFORTS, type Effort, type ProviderConfig, type ProviderKind, describeProvider } from "../src/provider";
+import { nodeCli } from "../src/node-cli";
+import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_INSTANT_CONFIG, DEFAULT_OLLAMA_CONFIG, EFFORTS, type Effort, type ProviderConfig, type ProviderKind, describeProvider } from "../src/provider";
 import { nodeHttp } from "./node-http";
 import { prepare, runReview, TooLongError } from "../src/review";
 import { FsLogSink } from "./fs-sink";
@@ -35,6 +38,7 @@ interface Args {
   lang: Lang | null;
   ui: UiLang;
   force: boolean;
+  claudeBin: string;
 }
 
 function parseArgs(argv: string[]): Args {
@@ -52,6 +56,7 @@ function parseArgs(argv: string[]): Args {
     lang: null,
     ui: "en",
     force: false,
+    claudeBin: DEFAULT_CLAUDE_CLI_CONFIG.bin,
   };
   for (let i = 0; i < argv.length; i++) {
     const tok = argv[i] as string;
@@ -70,8 +75,14 @@ function parseArgs(argv: string[]): Args {
       case "--out":
         a.out = resolve(next());
         break;
-      case "--provider":
-        a.provider = next() as ProviderKind;
+      case "--provider": {
+        const v = next().replace("-", "_");
+        if (!["ollama", "anthropic", "claude_cli", "instant"].includes(v)) throw new Error("provider must be ollama, anthropic, claude_cli or instant");
+        a.provider = v as ProviderKind;
+        break;
+      }
+      case "--claude-bin":
+        a.claudeBin = next();
         break;
       case "--model":
         a.model = next();
@@ -135,6 +146,8 @@ function keyFromDotEnv(): string {
 }
 
 function config(a: Args): ProviderConfig {
+  if (a.provider === "instant") return DEFAULT_INSTANT_CONFIG;
+  if (a.provider === "claude_cli") return { ...DEFAULT_CLAUDE_CLI_CONFIG, bin: a.claudeBin, model: a.model ?? DEFAULT_CLAUDE_CLI_CONFIG.model };
   if (a.provider === "ollama") {
     return { ...DEFAULT_OLLAMA_CONFIG, baseUrl: a.ollamaUrl, model: a.model ?? DEFAULT_OLLAMA_CONFIG.model, think: a.think, numCtx: a.numCtx, numPredict: a.numPredict };
   }
@@ -171,7 +184,7 @@ async function main(): Promise<void> {
   const t0 = Date.now();
   let snapshot;
   try {
-    snapshot = await runReview({ note, markdown, scope, cursorLine: a.section ?? 0, lang, cfg, http: nodeHttp, force: a.force, onStatus: (m) => console.log(`  … ${m}`) });
+    snapshot = await runReview({ note, markdown, scope, cursorLine: a.section ?? 0, lang, cfg, http: nodeHttp, cli: nodeCli, force: a.force, onStatus: (m) => console.log(`  … ${m}`) });
   } catch (e) {
     if (e instanceof TooLongError) {
       console.error(e.message);

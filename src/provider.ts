@@ -16,9 +16,13 @@
  *      (4k) is far too small for a note of a few dozen paragraphs. Costs nothing; slow on consumer hardware.
  */
 
+import { type ClaudeCliConfig, type CliResult, type CliRunner, CLI_TIMEOUT_MS, buildCliArgs, parseCliOutput } from "./claude-cli";
 import { type StringKey, t } from "./i18n";
 import type { Lang } from "./lang";
 import { extractJson } from "./validate";
+
+export type { ClaudeCliConfig, CliRunner } from "./claude-cli";
+export { DEFAULT_CLAUDE_CLI_CONFIG } from "./claude-cli";
 
 export interface HttpRequest {
   url: string;
@@ -34,7 +38,8 @@ export interface HttpResponse {
 }
 export type HttpFn = (req: HttpRequest) => Promise<HttpResponse>;
 
-export type ProviderKind = "anthropic" | "ollama";
+/** anthropic = Messages API; ollama = local server; claude_cli = the user's Claude Code command; instant = text cues, no model */
+export type ProviderKind = "anthropic" | "ollama" | "claude_cli" | "instant";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 export const EFFORTS: Effort[] = ["low", "medium", "high", "xhigh", "max"];
 
@@ -87,7 +92,7 @@ export function modelInfo(id: string): ModelInfo | undefined {
   return MODELS.find((m) => m.id === id) ?? OTHER_KNOWN_MODELS.find((m) => m.id === id);
 }
 
-export const DEFAULT_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_MODEL = "claude-haiku-5-5";
 
 /** Local models worth trying, roughly by quality. Tested on the Khiva article (see README): 9b is the stable default. */
 export const OLLAMA_SUGGESTED_MODELS = ["qwen3.5:9b", "qwen3.5:4b", "qwen3.5:9b-q4_K_M", "qwen3:8b", "gemma3:12b"];
@@ -119,7 +124,13 @@ export interface OllamaConfig {
   keepAlive: string;
 }
 
-export type ProviderConfig = AnthropicConfig | OllamaConfig;
+/** no settings: the curve comes from text cues (see instant.ts) */
+export interface InstantConfig {
+  kind: "instant";
+}
+export const DEFAULT_INSTANT_CONFIG: InstantConfig = { kind: "instant" };
+
+export type ProviderConfig = AnthropicConfig | OllamaConfig | ClaudeCliConfig | InstantConfig;
 
 export const DEFAULT_ANTHROPIC_CONFIG: Omit<AnthropicConfig, "apiKey"> = {
   kind: "anthropic",
@@ -269,10 +280,13 @@ export function ollamaOutputCap(cfg: OllamaConfig, paragraphs: number): number {
 
 /** Most paragraphs one request can score without the reply overrunning the derived output cap. */
 export function maxParagraphs(cfg: ProviderConfig): number {
+  if (cfg.kind === "instant") return Number.MAX_SAFE_INTEGER;
   const ceiling =
     cfg.kind === "anthropic"
       ? Math.max(ANTHROPIC_MAX_OUTPUT, Math.min(ANTHROPIC_API_MAX_OUTPUT, cfg.maxTokens)) - anthropicReserve(cfg)
-      : Math.max(OLLAMA_MAX_OUTPUT, cfg.numPredict) - (cfg.think ? OLLAMA_THINKING_RESERVE : 0);
+      : cfg.kind === "ollama"
+        ? Math.max(OLLAMA_MAX_OUTPUT, cfg.numPredict) - (cfg.think ? OLLAMA_THINKING_RESERVE : 0)
+        : ANTHROPIC_MAX_OUTPUT; // claude_cli: Claude Code's own output cap applies; this is the same budget as the API path
   return Math.max(1, Math.floor((ceiling / REPLY_HEADROOM - SUMMARY_TOKENS) / TOKENS_PER_PARAGRAPH));
 }
 
@@ -463,11 +477,56 @@ function parseOllama(text: string, requestBody: string, durationMs: number, sche
 // ---------------------------------------------------------------- shared
 
 export function buildRequest(cfg: ProviderConfig, args: RequestArgs): HttpRequest {
-  return cfg.kind === "ollama" ? buildOllamaRequest(cfg, args) : buildAnthropicRequest(cfg, args);
+  if (cfg.kind === "ollama") return buildOllamaRequest(cfg, args);
+  if (cfg.kind === "anthropic") return buildAnthropicRequest(cfg, args);
+  throw new Error(`engine ${cfg.kind} does not use HTTP`);
 }
 
 export function describeProvider(cfg: ProviderConfig): string {
-  return cfg.kind === "ollama" ? t("provLocal", { model: cfg.model, think: cfg.think ? t("provThink") : "" }) : t("provCloud", { model: cfg.model, effort: cfg.effort });
+  switch (cfg.kind) {
+    case "ollama":
+      return t("provLocal", { model: cfg.model, think: cfg.think ? t("provThink") : "" });
+    case "anthropic":
+      return t("provCloud", { model: cfg.model, effort: cfg.effort });
+    case "claude_cli":
+      return t("provCli", { model: cfg.model });
+    case "instant":
+      return t("provInstant");
+  }
+}
+
+/** One call to the user's Claude Code command. Format errors are the caller's to retry; a failed process is not retried. */
+async function requestViaCli(cfg: ClaudeCliConfig, args: RequestArgs, runner: CliRunner | undefined): Promise<ProviderResult> {
+  if (!runner) throw new ProviderError(t("provCliUnavailable"), undefined, false);
+  const argv = buildCliArgs(cfg, { system: args.system, user: args.user, schema: args.schema, lang: args.lang });
+  const started = Date.now();
+  let res: CliResult;
+  try {
+    res = await runner(cfg.bin, argv, args.user, CLI_TIMEOUT_MS);
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException;
+    if (err.code === "ENOENT") throw new ProviderError(t("provCliNotFound", { bin: cfg.bin }), undefined, false);
+    if (err.name === "TimeoutError") throw new ProviderError(t("provCliTimeout", { min: Math.round(CLI_TIMEOUT_MS / 60000) }), undefined, false);
+    throw new ProviderError(t("provCliFailed", { detail: err.message }), undefined, false);
+  }
+  const parsed = parseCliOutput(res.stdout);
+  if (!parsed.ok) {
+    if (parsed.kind === "not_logged_in") throw new ProviderError(t("provCliNotLoggedIn"), undefined, false, res.stdout);
+    const detail = parsed.detail || res.stderr.trim().slice(-300) || `exit ${res.code ?? "?"}`;
+    throw new ProviderError(t("provCliFailed", { detail }), undefined, false, res.stdout || res.stderr);
+  }
+  return {
+    provider: "claude_cli",
+    schema_mode: "format",
+    text: parsed.text,
+    model: parsed.model ?? cfg.model,
+    stop_reason: "stop",
+    usage: parsed.usage,
+    cost_usd: parsed.cost_usd,
+    duration_ms: parsed.duration_ms ?? Date.now() - started,
+    request_body: JSON.stringify({ bin: cfg.bin, argv, stdin_chars: args.user.length }),
+    raw: parsed.raw,
+  };
 }
 
 function sleep(ms: number): Promise<void> {
@@ -506,9 +565,11 @@ export async function requestReport(
   cfg: ProviderConfig,
   http: HttpFn,
   args: RequestArgs,
-  opts: { retries?: number; onRetry?: (err: ProviderError) => void; schemaMode?: SchemaMode; sleep?: (ms: number) => Promise<void> } = {},
+  opts: { retries?: number; onRetry?: (err: ProviderError) => void; schemaMode?: SchemaMode; sleep?: (ms: number) => Promise<void>; cli?: CliRunner } = {},
 ): Promise<ProviderResult> {
   const wait = opts.sleep ?? sleep;
+  if (cfg.kind === "instant") throw new ProviderError("the instant engine makes no request", undefined, false);
+  if (cfg.kind === "claude_cli") return requestViaCli(cfg, args, opts.cli);
   if (cfg.kind === "anthropic" && !cfg.apiKey) throw new ProviderError(t("provNoKey"), undefined, false);
   const retries = opts.retries ?? 1;
   let attempt = 0;

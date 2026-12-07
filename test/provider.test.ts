@@ -23,7 +23,7 @@ import {
 
 const args = { system: "SYS", user: "USER", schema: { type: "object", properties: {}, required: [], additionalProperties: false } };
 const ollama = { ...DEFAULT_OLLAMA_CONFIG, model: "qwen3.5:9b" };
-const anthropic = { ...DEFAULT_ANTHROPIC_CONFIG, apiKey: "k" };
+const anthropic = { ...DEFAULT_ANTHROPIC_CONFIG, model: "claude-sonnet-5-5", apiKey: "k" };
 
 function fakeHttp(responses: { status: number; body: unknown; headers?: Record<string, string> }[]): { http: HttpFn; calls: HttpRequest[] } {
   const calls: HttpRequest[] = [];
