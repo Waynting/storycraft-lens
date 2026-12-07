@@ -10,9 +10,8 @@ test-vault/
 # local tool state (holds a token)
 .gstack/
 
-# owner's private documents, not part of the plugin
-/烏茲別克軼事之二：在希瓦遇到的小孩們.md
-/Obsidian Plugin MVP 開發文件 v0.1.md
+# owner's private documents and superseded material, kept only on this machine
+archive/
 
 # local secrets
 .env

@@ -2,16 +2,18 @@
 
 An Obsidian plugin (v0.2) that draws the **tension curve** of the current note in the side panel: one point per paragraph, scored 1–5 by a language model. A short two-sentence summary sits above the curve; it describes the overall shape and names the one paragraph that most needs work. Click a point to jump to that paragraph. Works on Chinese (Traditional or Simplified) and English notes.
 
-The panel has one button, one summary and one curve. Nothing else.
+The panel has one engine menu, one button, one summary and one curve. Nothing else.
 
 中文說明在下方（[中文](#中文)）。
 
 ## How it works
 
-The plugin splits the note into paragraphs (frontmatter removed), sends them to a language model in one request, and asks for a tension score per paragraph plus a two-sentence summary. You choose the engine in the settings:
+The plugin splits the note into paragraphs (frontmatter removed), sends them to a language model in one request, and asks for a tension score per paragraph plus a two-sentence summary. You choose the engine in the panel's menu or in the settings:
 
-- **Ollama** (default): a model running through Ollama, by default on your own computer. Free. About 20–30 s per note with the default model `qwen3.5:9b` on an Apple Silicon Mac with 24 GB RAM.
-- **Anthropic API**: faster and more accurate. Needs your own Anthropic API key; usage is billed to your Anthropic account.
+- **Your Claude Code** (default): the `claude` command already installed and signed in on this computer, run headless (`claude -p`) with no tools and no saved session; the note goes in through stdin. No API key; each curve counts against your Claude plan. About 12 s with Haiku.
+- **Ollama**: a model running through Ollama, by default on your own computer. Free. About 20–30 s per note with the default model `qwen3.5:9b` on an Apple Silicon Mac with 24 GB RAM.
+- **Anthropic API**: a few seconds. Needs your own Anthropic API key (Haiku 5.5 by default); usage is billed to your Anthropic account.
+- **Instant**: no model at all. A rough curve from text cues (action, conflict, dialogue and exposition markers) in a few milliseconds; the summary says it is a draft.
 
 Desktop only (`isDesktopOnly: true`).
 
@@ -23,7 +25,11 @@ Desktop only (`isDesktopOnly: true`).
 2. Create the folder `<vault>/.obsidian/plugins/storycraft-lens/` and copy the three files into it.
 3. In Obsidian, open Settings → Community plugins, reload the plugin list, and enable **Storycraft Lens**.
 
-### Ollama setup (default engine)
+### Claude Code setup (default engine)
+
+Install Claude Code and sign in once (run `claude` in a terminal). The plugin looks for the command on PATH and in the usual places (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`); if yours is elsewhere, enter its full path in the settings.
+
+### Ollama setup (optional)
 
 1. Install Ollama from <https://ollama.com/download> (or `brew install ollama` on macOS) and make sure it is running.
 2. Pull the default model (about 7.6 GB download; a Mac with 24 GB RAM runs it):
@@ -55,6 +61,8 @@ The interface follows Obsidian's language setting (Chinese or English).
 - **What is sent:** when you run an analysis, the paragraph text of the active note (or of the current section) is sent to the selected engine, together with the section headings, image captions and the instructions (prompt). Frontmatter is removed first. The note's file name and path are not sent. Notes inside the folders listed under "Excluded folders" in the settings are never sent.
 - **Ollama:** the text goes to the configured Ollama URL, `http://localhost:11434` by default, which stays on your computer. If you point the URL at another machine, the note text goes to that machine.
 - **Anthropic:** the text is sent to Anthropic's Messages API (`https://api.anthropic.com`). This needs an Anthropic account and API key, and usage is billed by Anthropic. With "Server-side fallback" on (the default), Anthropic may re-run a refused request on another Anthropic model.
+- **Your Claude Code:** the text is handed to the local `claude` command on stdin, and that command sends it to Anthropic under your own Claude login; no key passes through the plugin.
+- **Instant:** nothing leaves your computer.
 - **Nothing is sent anywhere else.** The plugin has no telemetry and no analytics. It makes no network requests except the analysis request to the engine you selected, and only when you start an analysis.
 - **Files written in your vault:** every run writes a snapshot to `.storycraft/reviews/<note>/<time>.json` (the note's paragraph text, the full prompt, the model's raw reply, the curve, token counts) and appends one line per event (`review`, `review_failed`, `jump`) to `.storycraft/log.jsonl`. When a run fails, the raw reply is saved under `.storycraft/errors/<note>/`. The folder name can be changed in the settings ("Log folder"). These files stay in the vault and travel with any vault sync or backup; delete the folder to remove them.
 - **API key:** the Anthropic API key is stored **unencrypted** in the plugin's data file, `<vault>/.obsidian/plugins/storycraft-lens/data.json`. It travels with any sync of the vault (Obsidian Sync, iCloud, Dropbox, git and so on). Do not commit that file or sync it to places others can read.
@@ -94,21 +102,21 @@ MIT. See [LICENSE](LICENSE).
 
 | 引擎 | 要準備什麼 | 一次多久 | 文章去哪 | 曲線品質（希瓦實測） |
 |---|---|---|---|---|
-| **你的 Claude Code**（預設） | 電腦上已裝並登入 Claude Code | 約 20 秒（haiku） | Anthropic，算在你的 Claude 方案 | 最好，簡評最準 |
+| **你的 Claude Code**（預設） | 電腦上已裝並登入 Claude Code | 約 12 秒（haiku） | Anthropic，算在你的 Claude 方案 | 最好，簡評最準 |
 | **Ollama** | 裝 Ollama、拉 `qwen3.5:9b` | 20–30 秒 | 只到本機 | 好，有雜訊 |
-| **Anthropic API** | 自己的 API key（預設 Haiku） | 幾秒 | Anthropic，按 token 計費 | 同上（未實跑） |
+| **Anthropic API** | 自己的 API key（預設 Haiku） | 幾秒 | Anthropic，按 token 計費 | 好（12-06 用 Haiku 與 Sonnet 實跑） |
 | **即時** | 什麼都不用 | 毫秒 | 不離開本機 | 粗稿：只靠文字線索，和 9b 曲線相關 0.35–0.48 |
 
 「你的 Claude Code」引擎是直接呼叫使用者電腦上的 `claude -p --output-format json --json-schema …`，不開工具、不存 session，文章從 stdin 送進去；不用 API key。「即時」引擎用手寫的中英文線索表（動作、衝突、對話、標點、句長、解說與反思標記）算分、平滑後壓成 1–5，當作沒有模型時的粗稿，簡評會註明。曾試過在 Obsidian 內用 WebGPU 跑 Qwen3-1.7B：跑得通、載入 4 秒、但曲線幾乎是平的（和 9b 相關 0 到 -0.35），所以沒有內建。
 
-## 目前狀態（2026-12-06）
+## 目前狀態（2026-12-07）
 
 | 項目 | 狀態 |
 |---|---|
 | 切段、語言偵測、prompt、provider、驗證、log | 完成；中英文希瓦文章各 34 段，測試全過 |
 | 本機模型實跑（qwen3.5:9b，M4 Pro 24 GB） | 中文 22.5 秒、英文 20.6 秒，34/34 段都有分數，簡評長度在範圍內 |
-| 側欄：一顆按鈕、一條曲線、一句簡評 | 完成，瀏覽器 harness 截圖確認；在 Obsidian 裡重載後要再看一次 |
-| Anthropic API 實跑 | 程式寫好並有測試，**沒有 key，未實跑** |
+| 側欄：引擎選單、一顆按鈕、一條曲線、一句簡評 | 完成；12-06、12-07 在 Obsidian 內以 Ollama 與 Claude Code 實跑並點擊跳轉 |
+| Anthropic API 實跑 | 12-06 用 Day 0 腳本跑過：Haiku 與 Sonnet 各中、英一篇，34/34 段都有分數；Sonnet 約 4–6 秒、每篇約 $0.015，Haiku 約 10–15 秒、每篇約 $0.002 |
 | 社群發布（Obsidian 社群、r/ObsidianMD） | 未開始。要看的是回訪率（log 裡的 `jump` 事件），不是下載數 |
 
 ## 安裝

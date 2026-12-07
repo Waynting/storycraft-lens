@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Storycraft Lens · 筆記的張力曲線 · Obsidian 外掛</title>
+<meta name="description" content="Storycraft Lens 是一個 Obsidian 外掛：在側欄畫出目前筆記的張力曲線，一段一個點，點一下跳到那一段；曲線上方兩句簡評。中英文筆記都可以。An Obsidian plugin that draws the tension curve of your note.">
+<meta property="og:title" content="Storycraft Lens">
+<meta property="og:description" content="The tension curve of your note, one point per paragraph. An Obsidian plugin.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235a5ec8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M22 12h-4l-3 9L9 3l-3 9H2'/%3E%3C/svg%3E">
+<style>
+:root{
+  --bg:#f7f5ef; --panel:#fffdf9; --text:#1d1c1a; --muted:#6b6760; --faint:#9a958b; --border:#e3dfd5;
+  --accent:#5a5ec8; --accent-soft:rgba(90,94,200,.13); --hover:rgba(0,0,0,.045);
+  --serif:"Iowan Old Style","Palatino Linotype","Songti TC","Noto Serif TC",Georgia,serif;
+  --sans:-apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Segoe UI",Helvetica,Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --bg:#17181b; --panel:#1f2024; --text:#e9e6df; --muted:#9b978e; --faint:#6d6a63; --border:#2c2e33;
+         --accent:#8b8ef0; --accent-soft:rgba(139,142,240,.16); --hover:rgba(255,255,255,.06); }
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 var(--sans);-webkit-font-smoothing:antialiased}
+html[data-lang="zh"] .en{display:none!important}
+html[data-lang="en"] .zh{display:none!important}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:980px;margin:0 auto;padding:0 24px}
+header.top{display:flex;justify-content:space-between;align-items:center;padding:22px 0 8px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.01em;white-space:nowrap}
+.brand svg{width:22px;height:22px;stroke:var(--accent)}
+.brand .tag{font-weight:400;color:var(--muted);font-size:.85rem;margin-left:4px}
+#lang{font:inherit;font-size:.85rem;color:var(--muted);background:none;border:1px solid var(--border);border-radius:999px;padding:4px 12px;cursor:pointer}
+#lang:hover{color:var(--text);border-color:var(--muted)}
+
+.hero{display:grid;grid-template-columns:1.05fr .95fr;gap:56px;align-items:start;padding:56px 0 48px}
+h1{font-family:var(--serif);font-weight:500;font-size:2.6rem;line-height:1.18;margin:0 0 20px;letter-spacing:-.01em}
+.lede{font-size:1.1rem;color:var(--muted);margin:0 0 28px;max-width:34em}
+.cta{display:flex;gap:18px;align-items:center;flex-wrap:wrap}
+.btn{display:inline-block;background:var(--accent);color:#fff;padding:10px 20px;border-radius:8px;font-weight:600}
+.btn:hover{text-decoration:none;filter:brightness(1.07)}
+.cta .sec{color:var(--muted)}
+.facts{margin:34px 0 0;padding:0;list-style:none;display:grid;gap:8px;color:var(--muted);font-size:.95rem}
+.facts li::before{content:"—";margin-right:10px;color:var(--faint)}
+
+/* the side panel, as it looks in Obsidian */
+figure.panel{margin:0;justify-self:end;width:100%;max-width:372px}
+.panel-box{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px 12px;box-shadow:0 10px 30px rgba(0,0,0,.06)}
+.bar{display:flex;justify-content:space-between;align-items:center;gap:6px;margin:0 0 10px;font-size:.78rem}
+.bar .select,.bar .button{border:1px solid var(--border);border-radius:6px;padding:3px 9px;color:var(--text);background:var(--bg)}
+.bar .select::after{content:" ▾";color:var(--muted)}
+.bar .button{background:var(--accent);color:#fff;border-color:transparent}
+.summary{font-size:.86rem;line-height:1.55;margin:0 2px 10px}
+.curve svg{display:block;width:100%;height:auto;overflow:visible}
+.curve .hit{fill:transparent;cursor:pointer}
+.curve .hit:hover{fill:var(--hover)}
+.curve .hit.is-picked{fill:var(--accent-soft)}
+.curve .base{stroke:var(--border);stroke-width:1}
+.curve .grid{stroke:var(--border);stroke-width:1;stroke-dasharray:1 4;opacity:.75}
+.curve .axis{fill:var(--faint);font-size:9px;font-family:var(--sans);pointer-events:none}
+.curve .area{fill:var(--accent);opacity:.12;pointer-events:none}
+.curve .line{fill:none;stroke:var(--accent);stroke-width:1.6;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
+.curve .dot{fill:var(--accent);stroke:var(--panel);stroke-width:1.5;pointer-events:none;transition:r 80ms ease}
+.curve .dot.is-hover{r:5;stroke:var(--text)}
+.meta{color:var(--faint);font-size:.74rem;text-align:right;margin-top:6px}
+figcaption{color:var(--muted);font-size:.85rem;margin-top:12px;line-height:1.5;min-height:2.6em}
+
+section{padding:36px 0;border-top:1px solid var(--border)}
+.kicker{font-size:.78rem;letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:0 0 8px}
+h2{font-family:var(--serif);font-weight:500;font-size:1.65rem;margin:0 0 20px;letter-spacing:-.005em}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin:0;padding:0;list-style:none;counter-reset:s}
+.steps li{counter-increment:s}
+.steps li::before{content:counter(s);display:block;font-family:var(--serif);font-size:1.6rem;color:var(--accent);margin-bottom:6px}
+.steps strong{display:block;margin-bottom:4px}
+.steps p{margin:0;color:var(--muted);font-size:.95rem}
+table{width:100%;border-collapse:collapse;font-size:.93rem}
+th,td{text-align:left;padding:10px 12px 10px 0;border-bottom:1px solid var(--border);vertical-align:top}
+th{color:var(--muted);font-weight:500;font-size:.82rem;letter-spacing:.04em}
+td:first-child{font-weight:600;white-space:nowrap}
+td small{color:var(--muted)}
+.data ul{margin:0;padding-left:1.2em;color:var(--text)}
+.data li{margin:6px 0}
+.data li span{color:var(--muted)}
+ol.install{margin:0;padding-left:1.3em}
+ol.install li{margin:8px 0}
+code{font-family:var(--mono);font-size:.88em;background:var(--accent-soft);padding:1px 6px;border-radius:4px}
+.note{color:var(--muted);font-size:.92rem;margin-top:14px}
+footer{border-top:1px solid var(--border);padding:28px 0 48px;color:var(--muted);font-size:.9rem;display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+footer .mail{color:var(--text);font-weight:500}
+
+@media (max-width:820px){
+  .hero{grid-template-columns:1fr;gap:36px;padding:36px 0 32px}
+  figure.panel{justify-self:start;max-width:420px}
+  h1{font-size:2.1rem}
+  .steps{grid-template-columns:1fr;gap:20px}
+  th:nth-child(3),td:nth-child(3){display:none}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="top">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+    Storycraft Lens <span class="tag">Obsidian · v0.2.0</span>
+  </div>
+  <button id="lang" type="button" aria-label="Switch language"><span class="zh">English</span><span class="en">中文</span></button>
+</header>
+
+<main>
+<section class="hero" style="border-top:0">
+  <div>
+    <h1 class="zh">你這篇筆記的張力曲線。</h1>
+    <h1 class="en">The tension curve of your note.</h1>
+    <p class="lede zh">一段一個點，點一下跳到那一段。曲線上方兩句話：整篇的形狀，和最該修的一處。中文、英文筆記都可以。</p>
+    <p class="lede en">One point per paragraph; click a point to jump to it. Two sentences above the curve: the shape of the piece, and the one place that most needs work. Chinese and English notes.</p>
+    <p class="cta">
+      <a class="btn zh" href="#install">安裝</a><a class="btn en" href="#install">Install</a>
+      <a class="sec" href="https://github.com/Waynting/storycraft-lens">GitHub →</a>
+    </p>
+    <ul class="facts">
+      <li class="zh">側欄只有一個選單、一顆按鈕、一條曲線、一句簡評。</li>
+      <li class="en">The panel is one menu, one button, one curve, one summary.</li>
+      <li class="zh">一次很小的模型呼叫：每段一個 1–5 的整數加兩句話。本機 9B 模型約 20 秒。</li>
+      <li class="en">One small model call: an integer per paragraph plus two sentences. About 20 s on a local 9B model.</li>
+      <li class="zh">沒有遙測。文章只送到你選的引擎，排除資料夾裡的筆記從不送出。</li>
+      <li class="en">No telemetry. The note goes only to the engine you chose; notes in excluded folders are never sent.</li>
+    </ul>
+  </div>
+
+  <figure class="panel">
+    <div class="panel-box">
+      <div class="bar">
+        <span class="select"><span class="zh">你的 Claude Code</span><span class="en">Your Claude Code</span></span>
+        <span class="button"><span class="zh">重新分析</span><span class="en">Re-analyze</span></span>
+      </div>
+      <p class="summary zh">張力開頭被百科式介紹壓在低點，進入旅程後靠與孩子互動緩緩抬起，在¶21–22首次被索錢打破平靜，並於¶31孩子糾纏奪相機達到高峰，之後迅速回落成流水帳收尾。</p>
+      <p class="summary en">Tension stays low through the encyclopedic opening and gentle wandering, ticks up with the friendly boy and the first "money" encounter, then peaks at the second group grabbing the camera in ¶31 before fading into a calm farewell. The weakest spot is ¶31, whose defensive joke and quick dismissal undercut the peak.</p>
+      <div class="curve zh" id="curve-zh" data-points="1111112222132323212144321222135321" data-axis="張力" data-tip="¶{p} · 張力 {t}/5"></div>
+      <div class="curve en" id="curve-en" data-points="1111112222133322222144321221135321" data-axis="tension" data-tip="¶{p} · tension {t}/5"></div>
+      <div class="meta"><span class="zh">34 段 · 12/6 23:33</span><span class="en">34 paragraphs · 12/6 23:33</span></div>
+    </div>
+    <figcaption>
+      <span class="zh" id="cap-zh">一篇 34 段的希瓦遊記，Claude Sonnet 5.5 的實跑結果。把滑鼠移到任一列；在 Obsidian 裡點一下就跳到那一段。</span>
+      <span class="en" id="cap-en">A 34-paragraph travel essay, scored by Claude Sonnet 5.5. Hover a row; in Obsidian a click jumps to that paragraph.</span>
+    </figcaption>
+  </figure>
+</section>
+
+<section class="how">
+  <p class="kicker"><span class="zh">怎麼運作</span><span class="en">How it works</span></p>
+  <h2 class="zh">三步，一次呼叫。</h2>
+  <h2 class="en">Three steps, one call.</h2>
+  <ol class="steps">
+    <li>
+      <strong class="zh">切段</strong><strong class="en">Segment</strong>
+      <p class="zh">外掛自己切：去 frontmatter 與註解，標題變成小節標記，清單算一段，<code>---</code> 是場景分隔，圖片與圖說掛在前一段。段落編號、行號、字數都由程式算，不交給模型。</p>
+      <p class="en">The plugin does it: frontmatter and comments removed, headings become section markers, a list is one paragraph, <code>---</code> is a scene break, images and captions attach to the paragraph before. Numbers, lines and word counts are computed, never asked of the model.</p>
+    </li>
+    <li>
+      <strong class="zh">一次很小的呼叫</strong><strong class="en">One small call</strong>
+      <p class="zh">每段打 1–5 的張力分數（讀者「想知道接下來會怎樣」的程度），再寫 50–100 字的兩句簡評：形狀，和最該修的 ¶。輸出只有幾百個 token，所以快。回應會驗證：補括號、夾分數、少於九成段落有分就帶著錯誤重試一次。</p>
+      <p class="en">Each paragraph gets a tension score from 1 to 5 (how much the reader wants to know what happens next), then a two-sentence summary of 30–60 words: the shape, and the ¶ that most needs work. A few hundred output tokens, so it is fast. The reply is validated: braces repaired, scores clamped, one retry with the error fed back when fewer than 90% of paragraphs are scored.</p>
+    </li>
+    <li>
+      <strong class="zh">畫出來</strong><strong class="en">Draw</strong>
+      <p class="zh">曲線由上往下畫，一段一列，跟筆記的方向一致。點一列跳到那一段。每次分析存一份快照在 vault 的 <code>.storycraft/</code>，再打開筆記時曲線還在。</p>
+      <p class="en">The curve runs top to bottom, one row per paragraph, the same way as the note. Click a row to jump. Every run saves a snapshot under <code>.storycraft/</code> in the vault, so the curve is still there when you reopen the note.</p>
+    </li>
+  </ol>
+</section>
+
+<section class="engines">
+  <p class="kicker"><span class="zh">引擎</span><span class="en">Engines</span></p>
+  <h2 class="zh">四選一，隨時切。</h2>
+  <h2 class="en">Four engines, switch any time.</h2>
+  <table class="zh">
+    <thead><tr><th>引擎</th><th>要準備什麼</th><th>一次多久</th><th>文章去哪</th></tr></thead>
+    <tbody>
+      <tr><td>你的 Claude Code<br><small>預設</small></td><td>電腦上已安裝並登入的 Claude Code；不用 API key，算在你的 Claude 方案</td><td>約 12 秒（Haiku）</td><td>Anthropic，經由本機的 <code>claude</code> 指令</td></tr>
+      <tr><td>Ollama</td><td><code>ollama pull qwen3.5:9b</code>（約 7.6 GB；24 GB RAM 的 Mac 可跑）</td><td>20–30 秒</td><td>只到本機（或你指定的 Ollama 位址）</td></tr>
+      <tr><td>Anthropic API</td><td>自己的 API key，預設 Haiku 5.5；按 token 計費，每篇不到一美分</td><td>幾秒</td><td>Anthropic Messages API</td></tr>
+      <tr><td>即時</td><td>什麼都不用。只靠中英文文字線索粗估，簡評會註明是粗稿</td><td>毫秒</td><td>不離開本機</td></tr>
+    </tbody>
+  </table>
+  <table class="en">
+    <thead><tr><th>Engine</th><th>What you need</th><th>Per note</th><th>Where the text goes</th></tr></thead>
+    <tbody>
+      <tr><td>Your Claude Code<br><small>default</small></td><td>Claude Code installed and signed in on this computer; no API key, counts against your Claude plan</td><td>About 12 s (Haiku)</td><td>Anthropic, through the local <code>claude</code> command</td></tr>
+      <tr><td>Ollama</td><td><code>ollama pull qwen3.5:9b</code> (about 7.6 GB; runs on a 24 GB Mac)</td><td>20–30 s</td><td>Your computer only (or the Ollama URL you set)</td></tr>
+      <tr><td>Anthropic API</td><td>Your own API key, Haiku 5.5 by default; billed per token, under a cent per note</td><td>A few seconds</td><td>Anthropic Messages API</td></tr>
+      <tr><td>Instant</td><td>Nothing. A rough curve from text cues; the summary says it is a draft</td><td>Milliseconds</td><td>Never leaves your computer</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section class="data">
+  <p class="kicker"><span class="zh">資料去向</span><span class="en">Your data</span></p>
+  <h2 class="zh">只在你按下分析時，只送你選的地方。</h2>
+  <h2 class="en">Only when you press Analyze, only to the engine you chose.</h2>
+  <ul class="zh">
+    <li>送出的是段落正文、小節標題、圖說和指令。<span>frontmatter 先去掉；檔名與路徑不送；排除資料夾裡的筆記從不送出。</span></li>
+    <li>沒有遙測、沒有分析統計。<span>除了那一次分析請求，外掛不做任何網路連線。</span></li>
+    <li>快照與事件 log 寫在 vault 的 <code>.storycraft/</code>。<span>資料夾名稱可改；它會跟著你的 vault 同步，刪掉資料夾就沒了。</span></li>
+    <li>Anthropic API key 以明文存在外掛的 <code>data.json</code>。<span>不要把它放進 git 或公開同步；用 Claude Code 引擎就不需要 key。</span></li>
+  </ul>
+  <ul class="en">
+    <li>What is sent: paragraph text, section headings, captions and the prompt. <span>Frontmatter is removed first; the file name and path are not sent; notes in excluded folders are never sent.</span></li>
+    <li>No telemetry, no analytics. <span>Apart from that one analysis request, the plugin makes no network connection.</span></li>
+    <li>Snapshots and an event log live in <code>.storycraft/</code> inside the vault. <span>The folder is configurable, travels with your vault sync, and is gone when you delete it.</span></li>
+    <li>An Anthropic API key is stored unencrypted in the plugin's <code>data.json</code>. <span>Keep it out of git and public sync; the Claude Code engine needs no key at all.</span></li>
+  </ul>
+</section>
+
+<section id="install">
+  <p class="kicker"><span class="zh">安裝</span><span class="en">Install</span></p>
+  <h2 class="zh">三個檔案，一個資料夾。</h2>
+  <h2 class="en">Three files, one folder.</h2>
+  <ol class="install zh">
+    <li>到 <a href="https://github.com/Waynting/storycraft-lens/releases/latest">最新的 GitHub release</a> 下載 <code>main.js</code>、<code>manifest.json</code>、<code>styles.css</code>。</li>
+    <li>建立 <code>&lt;vault&gt;/.obsidian/plugins/storycraft-lens/</code>，把三個檔案放進去。</li>
+    <li>Obsidian → 設定 → 社群外掛，重新整理清單，啟用 <strong>Storycraft Lens</strong>。側欄的「activity」圖示就是它。</li>
+  </ol>
+  <ol class="install en">
+    <li>Download <code>main.js</code>, <code>manifest.json</code> and <code>styles.css</code> from the <a href="https://github.com/Waynting/storycraft-lens/releases/latest">latest GitHub release</a>.</li>
+    <li>Create <code>&lt;vault&gt;/.obsidian/plugins/storycraft-lens/</code> and copy the three files into it.</li>
+    <li>Obsidian → Settings → Community plugins, reload the list, enable <strong>Storycraft Lens</strong>. The "activity" icon in the ribbon opens the panel.</li>
+  </ol>
+  <p class="note zh">桌面版限定（macOS、Linux、Windows）。目前還沒有上架社群外掛清單，先用手動安裝。開源，MIT 授權。</p>
+  <p class="note en">Desktop only (macOS, Linux, Windows). Not yet in the community plugin list; manual install for now. Open source, MIT license.</p>
+</section>
+</main>
+
+<footer>
+  <div>
+    <span class="zh">問題回報、建議、想一起試：</span><span class="en">Bugs, ideas, or want to try it on your own writing: </span>
+    <a class="mail" href="mailto:wayntingliu@gmail.com">wayntingliu@gmail.com</a>
+  </div>
+  <div><a href="https://github.com/Waynting/storycraft-lens">GitHub</a> · MIT · 2026</div>
+</footer>
+
+</div>
+
+<script>
+(function () {
+  // language: follow the browser once, then the toggle
+  var html = document.documentElement;
+  var btn = document.getElementById("lang");
+  function setLang(l) { html.setAttribute("data-lang", l); html.setAttribute("lang", l === "zh" ? "zh-Hant" : "en"); }
+  var nav = (navigator.language || "").toLowerCase();
+  setLang(nav.indexOf("zh") === 0 ? "zh" : "en");
+  btn.addEventListener("click", function () { setLang(html.getAttribute("data-lang") === "zh" ? "en" : "zh"); });
+
+  // the curve, drawn the way view.ts draws it: one row per paragraph, tension 1–5 left to right
+  var ROW = 16, PAD_TOP = 18, PAD_BOTTOM = 10, PAD_LEFT = 34, PAD_RIGHT = 12, W = 330;
+  function f(n) { return n.toFixed(1); }
+  function clamp(n, lo, hi) { return Math.min(hi, Math.max(lo, n)); }
+  function mk(tag, attrs) {
+    var el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (var k in attrs) el.setAttribute(k, attrs[k]);
+    return el;
+  }
+  function smooth(pts, xMin, xMax) {
+    var d = "M " + f(pts[0].x) + " " + f(pts[0].y);
+    for (var i = 0; i < pts.length - 1; i++) {
+      var b = pts[i], a = pts[i - 1] || b, c = pts[i + 1], e = pts[i + 2] || c;
+      var c1x = clamp(b.x + (c.x - a.x) / 6, xMin, xMax), c1y = b.y + (c.y - a.y) / 6;
+      var c2x = clamp(c.x - (e.x - b.x) / 6, xMin, xMax), c2y = c.y - (e.y - b.y) / 6;
+      d += " C " + f(c1x) + " " + f(c1y) + " " + f(c2x) + " " + f(c2y) + " " + f(c.x) + " " + f(c.y);
+    }
+    return d;
+  }
+  function draw(wrap, capId, capText) {
+    var tension = wrap.getAttribute("data-points").split("").map(Number);
+    var axisLabel = wrap.getAttribute("data-axis"), tip = wrap.getAttribute("data-tip");
+    var n = tension.length, H = PAD_TOP + (n - 1) * ROW + PAD_BOTTOM;
+    var xMin = PAD_LEFT, xMax = W - PAD_RIGHT;
+    var x = function (t) { return xMin + ((clamp(t, 1, 5) - 1) / 4) * (xMax - xMin); };
+    var y = function (i) { return PAD_TOP + i * ROW; };
+    var pts = tension.map(function (t, i) { return { x: x(t), y: y(i), p: i + 1, t: t }; });
+    var svg = mk("svg", { viewBox: "0 0 " + W + " " + H, width: W, height: H, role: "img", "aria-label": axisLabel });
+    var hits = mk("g", {}), dots = mk("g", {});
+    var cap = document.getElementById(capId);
+    pts.forEach(function (pt) {
+      var hit = mk("rect", { "class": "hit", x: 0, y: f(pt.y - ROW / 2), width: W, height: ROW });
+      var title = mk("title", {}); title.textContent = tip.replace("{p}", pt.p).replace("{t}", pt.t); hit.appendChild(title);
+      var dot = mk("circle", { "class": "dot", cx: f(pt.x), cy: f(pt.y), r: 3 });
+      hit.addEventListener("mouseenter", function () { dot.classList.add("is-hover"); });
+      hit.addEventListener("mouseleave", function () { dot.classList.remove("is-hover"); });
+      hit.addEventListener("click", function () {
+        var prev = hits.querySelector(".is-picked"); if (prev) prev.classList.remove("is-picked");
+        hit.classList.add("is-picked");
+        cap.textContent = capText.replace("{p}", pt.p);
+      });
+      hits.appendChild(hit); dots.appendChild(dot);
+    });
+    svg.appendChild(hits);
+    var top = y(0) - 6, bottom = y(n - 1) + 6;
+    for (var t = 1; t <= 5; t++) {
+      svg.appendChild(mk("line", { "class": t === 1 ? "base" : "grid", x1: f(x(t)), x2: f(x(t)), y1: f(top), y2: f(bottom) }));
+      var tick = mk("text", { "class": "axis", x: f(x(t)), y: 10, "text-anchor": "middle" }); tick.textContent = t; svg.appendChild(tick);
+    }
+    var label = mk("text", { "class": "axis", x: 2, y: 10 }); label.textContent = axisLabel; svg.appendChild(label);
+    pts.forEach(function (pt, i) {
+      var num = mk("text", { "class": "axis", x: PAD_LEFT - 7, y: f(y(i) + 3), "text-anchor": "end" }); num.textContent = pt.p; svg.appendChild(num);
+    });
+    var line = smooth(pts, xMin, xMax);
+    svg.appendChild(mk("path", { "class": "area", d: line + " L " + f(xMin) + " " + f(pts[n - 1].y) + " L " + f(xMin) + " " + f(pts[0].y) + " Z" }));
+    svg.appendChild(mk("path", { "class": "line", d: line }));
+    svg.appendChild(dots);
+    wrap.appendChild(svg);
+  }
+  draw(document.getElementById("curve-zh"), "cap-zh", "在 Obsidian 裡，這一下會跳到 ¶{p}。");
+  draw(document.getElementById("curve-en"), "cap-en", "In Obsidian, this click would jump to ¶{p}.");
+})();
+</script>
+</body>
+</html>
