@@ -10,8 +10,8 @@ export function setUiLang(lang: UiLang): void {
   current = lang;
 }
 /**
- * Obsidian's interface language code ("zh-TW", "zh", "en", …; from getLanguage() on 1.8.7+, else
- * localStorage); null means English. Every Chinese variant, Simplified included (zh-CN, zh-Hans,
+ * Obsidian's interface language code ("zh-TW", "zh", "en", …; from getLanguage() on 1.8.7+;
+ * null on older versions); null means English. Every Chinese variant, Simplified included (zh-CN, zh-Hans,
  * zh-SG), gets the Traditional strings: there is no Simplified table, and Traditional reads better
  * to a Simplified reader than English does.
  */

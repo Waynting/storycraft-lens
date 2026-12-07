@@ -1,10 +1,9 @@
-import { existsSync } from "fs";
 import { type Editor, MarkdownView, type MarkdownFileInfo, Notice, Plugin, TFile, type WorkspaceLeaf, getLanguage, requestUrl } from "obsidian";
 import { detectUiLang, setUiLang, t } from "./i18n";
 import { isSupportedLanguage } from "./lang";
 import { locateParagraph } from "./locate";
 import { type LogEventBody, reviewEvent } from "./log";
-import { nodeCli, resolveClaudeBin } from "./node-cli";
+import { nodeCli } from "./node-cli";
 import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_INSTANT_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type ProviderConfig, ProviderError, type ProviderKind } from "./provider";
 import { NoParagraphsError, type ReviewSnapshot, type ScopeKind, TooLongError, runReview } from "./review";
 import { DEFAULT_SETTINGS, StorycraftSettingTab, type StorycraftSettings } from "./settings";
@@ -79,9 +78,8 @@ export default class StorycraftLensPlugin extends Plugin {
 
   /** Re-read Obsidian's interface language; cheap, so the panel and the settings tab call it on every render. */
   refreshUiLang(): void {
-    // getLanguage() exists from Obsidian 1.8.7; minAppVersion is older, so feature-detect it
-    const fromApi = typeof getLanguage === "function" ? getLanguage() : null;
-    setUiLang(detectUiLang(fromApi || window.localStorage.getItem("language")));
+    // getLanguage() exists from Obsidian 1.8.7; minAppVersion is older, so feature-detect it and fall back to English
+    setUiLang(detectUiLang(typeof getLanguage === "function" ? getLanguage() : null));
   }
 
   /** The engine in use. */
