@@ -89,7 +89,7 @@ On the Khiva article (34 paragraphs), all on 2026-12-07:
 
 So the shape holds and single paragraphs wobble. The **Runs per curve** setting averages API runs and shows the spread; Ollama does not need it.
 
-### Relative scoring (built, measured, not in the settings)
+### Relative scoring (the Scoring setting, since 0.5.0)
 
 The idea: ask the model which of two paragraphs has more tension instead of rating each one on its own scale, since pairwise judgments are often steadier than absolute ones. `src/relative.ts` implements it, and `runReview({ scoring: "relative" })`, `npm run day0 -- … --scoring relative` and `npm run stability` run it.
 
@@ -107,9 +107,9 @@ Measured 2026-12-07 on the Khiva articles (34 paragraphs), with `scripts/stabili
 | qwen3.5:9b (Ollama), absolute | 1 | — | 0.77 / 0.76 | 12 s |
 | qwen3.5:9b, relative, balanced order + order term | 1 | — | 0.01 / −0.04 | 17 s |
 
-Relative scoring is not steadier than absolute scoring here, agrees less with the stronger model's reading, takes longer and writes up to twice the output; on the 9B local model it carries no signal once the order lean is removed. So it is not offered in the settings. The paragraph each summary names as the one to fix also moved between runs in both modes. This matches "Do Language Models Agree with Human Perceptions of Suspense in Stories?" (COLM 2025, below): models judge whether a passage builds suspense better than how much more one passage does than another.
+Relative scoring is not steadier than absolute scoring here, agrees less with the stronger model's reading, takes longer and writes up to twice the output; on the 9B local model it carries no signal once the order lean is removed. So absolute scoring stays the default, and the setting is offered only for the Anthropic API and Claude Code (`RELATIVE_ENGINES` in `relative.ts`); Ollama and Instant always score each paragraph, while the Node scripts can still run Ollama relative to measure it. The paragraph each summary names as the one to fix also moved between runs in both modes. This matches "Do Language Models Agree with Human Perceptions of Suspense in Stories?" (COLM 2025, below): models judge whether a passage builds suspense better than how much more one passage does than another.
 
-To offer it anyway, add a `scoring` setting and pass it to `runReview` in `main.ts`; the panel needs nothing else. The scores then centre on 3, so the meta line should say they are relative to the note.
+Since 0.5.0 the **Scoring** setting (`scoring` in `data.json`, `"absolute"` by default; anything else loads as absolute) is passed to `runReview` through `scoringFor()`. A compared curve centres on 3, so the panel's meta line says the scores are relative to the note. With **Runs per curve** above 1 on the API, the runs are averaged the same way as absolute ones.
 
 ### Choosing a local model
 

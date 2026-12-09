@@ -18,11 +18,29 @@
  * wins all its comparisons ends near 5. A note the model finds even throughout stays near 3.
  */
 import type { Lang } from "./lang";
+import type { ProviderKind } from "./provider";
 import { SUMMARY_TARGET } from "./prompt";
 import type { Paragraph } from "./segment";
 import { clipSummary, type Curve, type CurvePoint, dropInvalidRefs, looksSimplified, type Validation } from "./validate";
 
 export type Scoring = "absolute" | "relative";
+
+/**
+ * Engines the settings let compare paragraphs: the API and Claude Code. qwen3.5:9b on Ollama gave a
+ * relative curve with no relation to the stronger model's (Spearman 0.01 / -0.04, docs/DEVELOPMENT.md),
+ * and Instant has no model. The Node scripts can still run any model engine relative, to measure it.
+ */
+export const RELATIVE_ENGINES: readonly ProviderKind[] = ["anthropic", "claude_cli"];
+
+/** a scoring choice from a control or saved data; anything unknown is the default, absolute */
+export function toScoring(value: unknown): Scoring {
+  return value === "relative" ? "relative" : "absolute";
+}
+
+/** the scoring a run on this engine uses, given the setting: engines outside RELATIVE_ENGINES always score absolutely */
+export function scoringFor(kind: ProviderKind, chosen: Scoring): Scoring {
+  return chosen === "relative" && RELATIVE_ENGINES.includes(kind) ? "relative" : "absolute";
+}
 /** two paragraph numbers in the order they are shown to the model */
 export type Pair = [number, number];
 

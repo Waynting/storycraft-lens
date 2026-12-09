@@ -36,6 +36,7 @@ Pick an engine in the panel's menu or in the settings. The default is Instant.
 ## Settings
 
 - **Engine**: one of the four above.
+- **Scoring** (Anthropic API and Claude Code): **each paragraph on its own** (default) gives every paragraph a score from 1 to 5. **Compare paragraphs** has the model judge about three pairs per paragraph and works the scores out from those answers, so 3 is the note's own average. In our measurements comparing was no steadier, agreed less with a stronger model's curve and took longer.
 - **Your Claude Code**: the `claude` command and the model (haiku, sonnet or opus). The plugin looks for `claude` on PATH and in `~/.local/bin`, `/opt/homebrew/bin` and `/usr/local/bin`; enter a full path if yours is elsewhere. On Windows it looks for `claude.exe` or `claude.cmd`.
 - **Ollama**: the server URL, the model, thinking on or off, the context length (0 sizes it from the note) and the output cap.
 - **Anthropic API**:
@@ -109,6 +110,7 @@ Obsidian → 設定 → 社群外掛 → 瀏覽，搜尋 **Storycraft Lens**，�
 ## 設定
 
 - **分析引擎**：上面四種之一。
+- **評分方式**（Anthropic API 和 Claude Code）：**每段各自打分**（預設）給每一段 1 到 5 分。**段落互相比較**讓模型每段大約比三組，再從答案算出分數，所以 3 分是這篇自己的平均。實測下互相比較沒有比較穩，和較強模型的曲線差得更多，也比較慢。
 - **你的 Claude Code**：`claude` 指令與模型（haiku、sonnet、opus）。插件會在 PATH 和 `~/.local/bin`、`/opt/homebrew/bin`、`/usr/local/bin` 找 `claude`；裝在別處就填完整路徑。Windows 上找 `claude.exe` 或 `claude.cmd`。
 - **Ollama**：位址、模型、thinking 開關、context 長度（0 代表依文章自動估算）、輸出上限。
 - **Anthropic API**：

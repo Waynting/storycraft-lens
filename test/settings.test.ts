@@ -161,3 +161,23 @@ test("the fallback setting starts off and says the note stays with Anthropic", a
   assert.match(t("sFallbackDesc"), /Ollama and Instant never send anything to Anthropic/);
   assert.equal(controlOf(tab, "serverSideFallback")?.type, "toggle");
 });
+
+test("scoring: shown for the API and Claude Code, not for Ollama or Instant; unknown values are absolute", async () => {
+  const shown = (tab: StorycraftSettingTab): boolean => names(tab).includes(t("sScoring"));
+  assert.ok(shown((await tabFor({ provider: "anthropic" })).tab));
+  assert.ok(shown((await tabFor({ provider: "claude_cli", claudeBin: process.execPath })).tab));
+  assert.ok(!shown((await tabFor({ provider: "ollama" })).tab));
+  assert.ok(!shown((await tabFor({})).tab));
+
+  const { tab, plugin, stub } = await tabFor({ provider: "anthropic", dataVersion: 2 });
+  assert.equal(plugin.settings.scoring, "absolute", "each paragraph on its own by default");
+  const control = controlOf(tab, "scoring");
+  assert.ok(control && control.type === "dropdown");
+  assert.deepEqual(Object.keys(control.options), ["absolute", "relative"]);
+  await tab.setControlValue("scoring", "relative");
+  assert.equal(plugin.settings.scoring, "relative");
+  assert.equal((stub.saved.at(-1) as Record<string, unknown>).scoring, "relative");
+  await tab.setControlValue("scoring", "loud");
+  assert.equal(plugin.settings.scoring, "absolute");
+  assert.equal((await tabFor({ scoring: 7 })).plugin.settings.scoring, "absolute");
+});

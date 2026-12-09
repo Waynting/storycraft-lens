@@ -7,6 +7,7 @@ import { claudeCliEngine } from "./build-flags";
 import type { CliRunner } from "./provider";
 import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_INSTANT_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type ProviderConfig, ProviderError, type ProviderKind } from "./provider";
 import { NoParagraphsError, type ReviewSnapshot, type ScopeKind, TooLongError, runReview } from "./review";
+import { scoringFor, toScoring } from "./relative";
 import { clampRuns, DATA_VERSION, DEFAULT_SETTINGS, StorycraftSettingTab, type StorycraftSettings } from "./settings";
 import { INSTANT_MODEL } from "./instant";
 import { VaultLogSink } from "./vault-sink";
@@ -92,6 +93,7 @@ export default class StorycraftLensPlugin extends Plugin {
     if (old) delete saved.serverSideFallback;
     this.settings = { ...DEFAULT_SETTINGS, ...saved, dataVersion: DATA_VERSION };
     this.settings.runs = clampRuns(this.settings.runs);
+    this.settings.scoring = toScoring(this.settings.scoring);
     if (legacyKey) this.adoptLegacyKey(legacyKey);
     // a saved choice of an engine this build does not contain (see build-flags.ts) falls back to Instant
     if (this.settings.provider === "claude_cli" && !claudeCliEngine()) this.settings.provider = "instant";
@@ -339,6 +341,8 @@ export default class StorycraftLensPlugin extends Plugin {
           cli: await this.cliRunner(),
           // only the API is noisy enough to be worth several runs; Ollama runs at temperature 0
           runs: cfg.kind === "anthropic" ? this.settings.runs : 1,
+          // comparing paragraphs is offered for the API and Claude Code only (relative.ts: RELATIVE_ENGINES)
+          scoring: scoringFor(cfg.kind, this.settings.scoring),
           onStatus: (m) => this.findView()?.setStatus(m),
         });
         this.snapshots.set(note, snapshot);

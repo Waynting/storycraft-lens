@@ -3,11 +3,14 @@ import { claudeCliEngine } from "./build-flags";
 import { CLAUDE_CLI_MODELS } from "./claude-cli";
 import { t } from "./i18n";
 import type StorycraftLensPlugin from "./main";
+import { RELATIVE_ENGINES, type Scoring, toScoring } from "./relative";
 import { MAX_RUNS } from "./review";
 import { availableEngines, DEFAULT_ANTHROPIC_CONFIG, DEFAULT_CLAUDE_CLI_CONFIG, DEFAULT_OLLAMA_CONFIG, EFFORTS, type Effort, MODELS, OLLAMA_SUGGESTED_MODELS, type ProviderKind } from "./provider";
 
 export interface StorycraftSettings {
   provider: ProviderKind;
+  /** rate each paragraph on its own, or compare pairs of paragraphs (Anthropic and Claude Code only, see relative.ts) */
+  scoring: Scoring;
   // Anthropic
   /** name of the secret in Obsidian's keychain (app.secretStorage) that holds the API key; never the key itself */
   apiKeySecret: string;
@@ -49,6 +52,7 @@ export const DEFAULT_SETTINGS: StorycraftSettings = {
   // Instant needs nothing installed and sends nothing anywhere; the user's own Claude Code, Ollama and the API
   // are opt-in (a third-party plugin should not ride the user's Claude plan by default)
   provider: "instant",
+  scoring: "absolute",
   apiKeySecret: "",
   model: DEFAULT_ANTHROPIC_CONFIG.model,
   effort: DEFAULT_ANTHROPIC_CONFIG.effort,
@@ -118,6 +122,12 @@ export class StorycraftSettingTab extends PluginSettingTab {
     ];
     return [
       { name: t("sEngine"), desc: t(claudeCliEngine() ? "sEngineDescCli" : "sEngineDesc"), control: { type: "dropdown", key: "provider", options: options(availableEngines().map((e) => [e.kind, t(e.label)])) } },
+      {
+        name: t("sScoring"),
+        desc: t("sScoringDesc"),
+        visible: () => RELATIVE_ENGINES.includes(this.plugin.activeProvider()),
+        control: { type: "dropdown", key: "scoring", options: options([["absolute", t("scoringAbsolute")], ["relative", t("scoringRelative")]]) },
+      },
       { type: "group", heading: "Claude Code", visible: () => claudeCliEngine() && this.plugin.activeProvider() === "claude_cli", items: claude },
       { type: "group", heading: "Ollama", visible: active("ollama"), items: ollama },
       { type: "group", heading: "Anthropic", visible: active("anthropic"), items: anthropic },
@@ -176,6 +186,9 @@ export class StorycraftSettingTab extends PluginSettingTab {
         break;
       case "runs":
         s.runs = clampRuns(value);
+        break;
+      case "scoring":
+        s.scoring = toScoring(value);
         break;
       case "effort":
         s.effort = value as Effort;

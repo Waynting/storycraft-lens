@@ -7,12 +7,16 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { t } from "../src/i18n";
 import { reviewEvent } from "../src/log";
 import { relativeSystemPrompt } from "../src/prompt";
 import { DEFAULT_ANTHROPIC_CONFIG, DEFAULT_OLLAMA_CONFIG, type HttpFn, type HttpRequest } from "../src/provider";
-import { bradleyTerry, comparisonPairs, parseComparisons, RELATIVE_CENTER, validateRelative } from "../src/relative";
+import { bradleyTerry, comparisonPairs, parseComparisons, RELATIVE_CENTER, scoringFor, toScoring, validateRelative } from "../src/relative";
 import { runReview, TooManyParagraphsError } from "../src/review";
 import { segment } from "../src/segment";
+import { StorycraftView } from "../src/view";
+import { makePlugin, markdownLeaf } from "./helpers/app";
+import { setRequestUrl, WorkspaceLeaf } from "./stubs/obsidian";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const khiva = readFileSync(join(here, "fixtures", "khiva.md"), "utf8");
@@ -177,4 +181,74 @@ test("runReview relative: the paragraph limit is lower, because a relative reply
   const http: HttpFn = async () => ({ status: 401, text: JSON.stringify({ error: { message: "stop here" } }) });
   await assert.rejects(runReview({ note: "long.md", markdown: many, scope: "note", cfg, http, scoring: "relative", force: true }), TooManyParagraphsError);
   await assert.rejects(runReview({ note: "long.md", markdown: many, scope: "note", cfg, http, force: true }), /stop here/, "absolute gets as far as the request");
+});
+
+/** an Ollama reply function that answers every pair from `truth` */
+function ollamaRelative(truth: (p: number) => number): HttpFn {
+  const pairs = comparisonPairs(paragraphs.map((p) => p.p));
+  const content = JSON.stringify({ comparisons: answers(pairs, truth), summary: "Flat with a bump at ¶22. ¶3 needs work." });
+  return async () => ({ status: 200, text: JSON.stringify({ model: "fake", message: { role: "assistant", content }, done: true, done_reason: "stop" }) });
+}
+
+test("scoringFor and toScoring: comparing is for the API and Claude Code; anything unknown is absolute", () => {
+  assert.equal(scoringFor("anthropic", "relative"), "relative");
+  assert.equal(scoringFor("claude_cli", "relative"), "relative");
+  assert.equal(scoringFor("ollama", "relative"), "absolute");
+  assert.equal(scoringFor("instant", "relative"), "absolute");
+  assert.equal(scoringFor("anthropic", "absolute"), "absolute");
+  assert.equal(toScoring("relative"), "relative");
+  assert.equal(toScoring("loud"), "absolute");
+  assert.equal(toScoring(undefined), "absolute");
+});
+
+test("plugin: the scoring setting reaches the API, and Ollama keeps scoring each paragraph", async () => {
+  const pairs = comparisonPairs(paragraphs.map((p) => p.p));
+  const relativeReply = JSON.stringify({ comparisons: answers(pairs, (p) => (p === 22 ? 4 : 2)), summary: "Flat with a bump at ¶22. ¶3 needs work." });
+  const apiBodies: string[] = [];
+  setRequestUrl(async (req) => {
+    apiBodies.push(String(req.body));
+    const reply = { model: "claude-haiku-5-5", stop_reason: "end_turn", content: [{ type: "text", text: relativeReply }], usage: { input_tokens: 10, output_tokens: 10 } };
+    return { status: 200, text: JSON.stringify(reply), headers: {} };
+  });
+  const cloud = makePlugin({ provider: "anthropic", scoring: "relative", apiKeySecret: "anthropic", dataVersion: 2 });
+  cloud.app.secretStorage.secrets.set("anthropic", "sk-ant-test");
+  await cloud.plugin.onload();
+  const a = markdownLeaf("en.md", khivaEn);
+  await cloud.plugin.review("note", a.view.editor as never, { file: a.file } as never);
+  assert.equal(apiBodies.length, 1);
+  assert.match(apiBodies[0]!, /Pairs to compare \(88\)/);
+
+  const absolute = JSON.stringify({ paragraphs: paragraphs.map((p) => ({ p: p.p, t: 2 })), summary: "Flat." });
+  const ollamaBodies: string[] = [];
+  setRequestUrl(async (req) => {
+    ollamaBodies.push(String(req.body));
+    return { status: 200, text: JSON.stringify({ model: "fake", message: { role: "assistant", content: absolute }, done: true, done_reason: "stop" }) };
+  });
+  const local = makePlugin({ provider: "ollama", scoring: "relative", dataVersion: 2 });
+  await local.plugin.onload();
+  const b = markdownLeaf("en.md", khivaEn);
+  await local.plugin.review("note", b.view.editor as never, { file: b.file } as never);
+  assert.equal(ollamaBodies.length, 1);
+  assert.doesNotMatch(ollamaBodies[0]!, /Pairs to compare/);
+});
+
+test("panel: a compared curve says on the meta line that 3 is the note's average; a rated one does not", async () => {
+  const cfg = { ...DEFAULT_OLLAMA_CONFIG, model: "fake" };
+  const compared = await runReview({ note: "en.md", markdown: khivaEn, scope: "note", cfg, http: ollamaRelative((p) => (p === 22 ? 4 : 2)), scoring: "relative" });
+  const { plugin } = makePlugin({ provider: "anthropic" });
+  await plugin.onload();
+  const view = new StorycraftView(new WorkspaceLeaf() as never, plugin);
+  view.setSnapshot(compared);
+  assert.ok(view.contentEl.querySelector(".sc-meta")?.textContent?.includes(t("metaRelative")));
+
+  const absolute = JSON.stringify({ paragraphs: paragraphs.map((p) => ({ p: p.p, t: 2 })), summary: "Flat." });
+  const rated = await runReview({
+    note: "en.md",
+    markdown: khivaEn,
+    scope: "note",
+    cfg,
+    http: async () => ({ status: 200, text: JSON.stringify({ model: "fake", message: { role: "assistant", content: absolute }, done: true, done_reason: "stop" }) }),
+  });
+  view.setSnapshot(rated);
+  assert.ok(!view.contentEl.querySelector(".sc-meta")?.textContent?.includes(t("metaRelative")));
 });

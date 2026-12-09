@@ -1,7 +1,7 @@
 {
   "id": "storycraft-lens",
   "name": "Storycraft Lens",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "minAppVersion": "1.13.2",
   "description": "Draws a tension curve of the current note in the side panel, one point per paragraph, with a short summary; click a point to jump to that paragraph. Works on Chinese and English notes.",
   "author": "威廷",

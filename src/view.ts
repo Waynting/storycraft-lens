@@ -195,7 +195,9 @@ export class StorycraftView extends ItemView {
     const scope = snapshot.scope.kind === "section" ? `${snapshot.scope.heading ?? "—"} · ` : "";
     const missing = curve.missing.length ? t("metaMissing", { list: curve.missing.join(", ¶") }) : "";
     const runs = (curve.runs ?? 1) > 1 ? t("metaRuns", { n: curve.runs ?? 1 }) : "";
-    root.createDiv({ cls: "sc-meta", text: `${scope}${t("metaParagraphs", { n: curve.points.length })}${runs}${missing} · ${when}` });
+    // compared scores centre on the note's own average (3), not on a fixed level: say so where the run count is
+    const relative = snapshot.scoring === "relative" ? t("metaRelative") : "";
+    root.createDiv({ cls: "sc-meta", text: `${scope}${t("metaParagraphs", { n: curve.points.length })}${relative}${runs}${missing} · ${when}` });
   }
 
   /** Redraw the curve at the new panel width; the ResizeObserver calls this. */
